@@ -1,0 +1,25 @@
+{
+  "fflate": {
+    "version": "0.8.2",
+    "sha256": {
+      "site/vendor/fflate-0.8.2.js": "c3b34f2e9f5e74d4d7d64e01cac7a0c01954c6c406414d42185c7b53d6875ddf",
+      "site/vendor/fflate-LICENSE.txt": "805f6cb28bb8b6d3a0badd83c93bccd9671fa01a3b4b92b7042b0743325ac243"
+    }
+  },
+  "figma-squircle": {
+    "version": "1.1.0",
+    "sha256": {
+      "site/vendor/figma-squircle.LICENSE": "13eb4acc1fc901948e57ba3e7e48c3b3022d6eac689db2fd81c1d1336531e92f",
+      "site/vendor/figma-squircle.js": "55cc43ddcc401f268c6cc337726dd43de737333abccf7d5a9c748097da561121"
+    }
+  },
+  "liquid-glass-components": {
+    "version": "2.1.0",
+    "sha256": {
+      "site/vendor/glass/LICENSE": "c8cab3fc5631469fad6f41020d2d69c39f903a681445e57812c67d90d08b61a3",
+      "site/vendor/glass/glass-surface.css": "c3b2e82035a4d3e0a59b7a1c0fb9d69736f528966685587d56ec2084b51910dd",
+      "site/vendor/glass/liquid-glass.js": "585e572597c5d51be482e5f69ab408962ed60e69424bdb37839acf6774a6bc07",
+      "site/vendor/glass/tokens.css": "612426b54498ca6047d923b2b442d19a712215321519abbfb4d279fa8b05678f"
+    }
+  }
+}
