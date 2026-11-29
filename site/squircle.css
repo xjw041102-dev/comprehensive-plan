@@ -1,0 +1,19 @@
+.cpv-host{background:transparent!important;border-color:transparent!important;box-shadow:none!important;isolation:isolate}
+.cpv-frame{display:block;position:absolute!important;z-index:-1!important;pointer-events:none!important;margin:0!important;padding:0!important;border:0!important;line-height:0!important;min-width:0!important;max-width:none!important;max-height:none!important}
+.cpv-frame .cpv-fill{display:block!important;position:absolute!important;inset:0!important;width:100%!important;height:100%!important;margin:0!important;padding:0!important;border:0!important;pointer-events:none!important}
+.cpv-frame>svg,.cpv-frame svg{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;overflow:visible!important;max-width:none!important;max-height:none!important;pointer-events:none!important}
+.cpv-frame.cpv-modal-frame{z-index:0!important}
+
+select:not([multiple]){appearance:none!important;-webkit-appearance:none!important;padding-right:36px!important;line-height:1.35;vertical-align:middle;background-origin:border-box!important;background-clip:border-box!important}
+@media(forced-colors:active){select.cpv-control{appearance:auto!important;-webkit-appearance:auto!important;background-image:none!important;border-color:ButtonText!important}}
+
+.cpv-tall{border-radius:26px;
+outline:1px solid var(--border);outline-offset:-1px;box-shadow:0 2px 3px rgba(36,76,60,.025),0 7px 15px rgba(36,76,60,.035)}
+
+/* Independent panels retain the existing flow and breakpoints. */
+.header{padding-left:24px;padding-right:24px}
+.tab-content{border-radius:26px}
+.cpv-control{appearance:none!important;-webkit-appearance:none!important}
+.card.cpv-host{overflow:visible}
+@media(min-width:960px){.tab-bar{background:#dfe9e4}}
+@media(forced-colors:active){.cpv-host{border-color:CanvasText!important;background:Canvas!important}.cpv-frame{display:none!important}}
