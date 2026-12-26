@@ -50,9 +50,9 @@ const ScoreRanks = (() => {
     for(const [id,value] of Object.entries({
       sleepHours:scores.sleepDurScore, sleepTime:scores.sleepTimeScore,
       skincare:scores.skincareScore, screenTime:scores.screenScore,
-      focus:scores.focusScore, phone:scores.phoneScore
+      phone:scores.phoneScore
     })){
-      const input=document.getElementById((id==='focus'||id==='phone'?'seg-':'rv_')+id);
+      const input=document.getElementById((id==='phone'?'seg-':'rv_')+id);
       input?.closest('.habit-row')?.classList.toggle('pr-achieved',value===100);
     }
   }

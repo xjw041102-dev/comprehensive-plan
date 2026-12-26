@@ -6,3 +6,7 @@ __pycache__/
 
 private-data/
 *.sqlite3*
+
+.wrangler/
+cloud/local*.json*
+.dev.vars*

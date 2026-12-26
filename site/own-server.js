@@ -2,7 +2,7 @@
 const OwnServer = {
   endpoint: '/api/public-backup',
   form() {
-    return `<details class="card"><summary>自托管同步</summary>
+    return `<details class="card"><summary>其他方式 · Python 手动同步</summary>
       <form onsubmit="OwnServer.transfer(event)">
         <label class="habit-row">本站服务访问码<input style="min-width:0;width:55%" type="password" name="key" autocomplete="off" required></label>
         <button class="btn btn-outline btn-sm" name="direction" value="pull">读取服务端版本</button>
@@ -12,6 +12,7 @@ const OwnServer = {
   },
   async transfer(event) {
     event.preventDefault();
+    if (PlanSync.connected()) {showToast('请先断开 Cloudflare 自动同步','warning');return;}
     const form = event.currentTarget;
     if (form.dataset.busy) return;
     form.dataset.busy = '1';

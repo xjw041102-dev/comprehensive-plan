@@ -1,10 +1,10 @@
+const PlanCore = createPlanCore({
+  getConfig:()=>STORE.getConfig(), getDaily:date=>STORE.getDaily(date),
+  getAllDaily:()=>STORE.getAllDaily()
+});
+const MusclePlan = PlanCore.MusclePlan;
 const Preferences = {
-  defaults: {rate:75, sleep:8, screen:2, taskWeight:60, sportWeight:10, habitWeight:20, screenWeight:10},
-  get() { return {...this.defaults, ...STORE.getConfig().targets}; },
-  weighted(task, sport, habit, screen) {
-    const w = this.get();
-    return (task*w.taskWeight + sport*w.sportWeight + habit*w.habitWeight + screen*w.screenWeight)/100;
-  },
+  ...PlanCore.Preferences,
   form() {
     const values = this.get();
     return `<form class="card" onsubmit="Preferences.save(event)"><div class="card-title">评分参考值</div>

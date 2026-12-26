@@ -1,0 +1,9 @@
+{
+  "name": "plan-preview",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {"directory": "../site", "binding": "ASSETS"},
+  "d1_databases": [{"binding":"DB","database_name":"plan-preview","database_id":"00000000-0000-0000-0000-000000000000"}]
+}

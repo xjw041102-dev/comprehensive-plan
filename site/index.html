@@ -477,7 +477,7 @@ input[type="checkbox"] { width: 24px; height: 24px; accent-color: var(--primary)
 .finance-summary .fin-item.balance.positive .fin-num { color: var(--success); }
 .finance-summary .fin-item.balance.negative .fin-num { color: var(--danger); }
 
-/* 生活习惯 — 定力/社交行 */
+/* 生活习惯和社交 */
 .habit-row { display: flex; align-items: center; justify-content: space-between; padding: 11px 0; min-height: 48px; border-bottom: 1px solid var(--border); position: relative; z-index: 1; }
 .habit-row:last-child { border-bottom: none; }
 .habit-row .rv-label { font-size: var(--fs-md); color: var(--text-main); flex: 1; }
@@ -764,10 +764,15 @@ html,body{background:#f0f5f4}
 <link rel="stylesheet" href="./score-awards.css">
 <link rel="stylesheet" href="./finish.css">
 <link rel="stylesheet" href="./reports.css">
+<link rel="stylesheet" href="./start.css">
 </head>
 <body>
 
-<div class="header" id="headerTitle">今日计划</div>
+<div class="header"><span id="headerTitle">今日计划</span>
+  <div class="entry-tools"><button id="backupLink" onclick="PlanSync.open()">备份</button><button id="guideLink" onclick="Welcome.open()"><span class="tour-prefix">新手</span>引导</button><a id="manualLink" href="./guide.pdf" target="_blank" rel="noopener">操作手册</a></div>
+</div>
+<dialog id="intro" aria-labelledby="intro-title" class="entry-sheet"></dialog>
+<dialog id="backupSheet" aria-labelledby="backup-title" class="entry-sheet"></dialog>
 
 <!-- ====== Tab 1: 任务 ====== -->
 <div class="tab-content active" id="tab-tasks">
@@ -824,6 +829,10 @@ html,body{background:#f0f5f4}
 <script src="./vendor/fflate-0.8.2.js"></script>
 <script src="./browser-storage.js?v=20261110-1"></script>
 <script src="./own-server.js"></script>
+<script src="./assistant.js"></script>
+<script src="./plan-sync.js"></script>
+<script src="./welcome.js"></script>
+<script src="./plan-core.js"></script>
 <script src="./local-settings.js"></script>
 <script src="./score-ranks.js"></script>
 <script src="./reports.js"></script>
@@ -889,7 +898,12 @@ const STORE = {
   },
 
   _write(key, val) {
-    return this.adapter.write(key, val);
+    try {this.adapter.write(key, val);}
+    catch(error) {
+      showToast('未保存，请检查浏览器空间并下载 JSON 备份','error');
+      throw error;
+    }
+    PlanSync.changed();
   },
 
   _remove(key) {
@@ -967,205 +981,19 @@ const STORE = {
  * 2. 评分引擎 — Excel 原公式
  * ================================================================================= */
 const Score = {
-  todayStr() { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; },
-  dateStr(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; },
-
-  /* 获取某周7天 */
-  getWeekDays(yw) {
-    const [y,w]=yw.split('-W').map(Number);
-    const mon=new Date(Date.UTC(y,0,4));
-    mon.setUTCDate(mon.getUTCDate()-(mon.getUTCDay()||7)+1+(w-1)*7);
-    const days=[];
-    for(let i=0;i<7;i++){const d=new Date(mon);d.setUTCDate(mon.getUTCDate()+i);days.push(d.toISOString().slice(0,10));}
-    return days;
-  },
-
-  /* 获取某周周日 */
-  weekSunday(yw) {
-    const days=this.getWeekDays(yw);
-    return days[6];
-  },
-
-  /* 某天属于哪周 */
-  dateToYW(dateStr) {
-    const d=new Date(dateStr+'T00:00:00Z');
-    d.setUTCDate(d.getUTCDate()+4-(d.getUTCDay()||7));
-    const y=d.getUTCFullYear();
-    const wn=Math.ceil(((d-new Date(Date.UTC(y,0,1)))/86400000+1)/7);
-    return `${y}-W${wn}`;
-  },
-
-  currentYW() { return this.dateToYW(this.todayStr()); },
-
-  /* 共享碎片信息评分函数 — 单日、周统计、规则弹窗共用 */
-  scoreScreenTime(h) {
-    if (!Number.isFinite(h) || h === null) return null;
-    const limit=Preferences.get().screen;
-    if (h <= limit) return 100;
-    if (h >= limit+4) return 0;
-    return Math.round(100 * (limit + 4 - h) / 4);
-  },
-
-  /* 手机禁用评分 */
-  scorePhoneRule(v) {
-    if (v === null || v === undefined) return null;
-    if (v === 2) return 100;
-    if (v === 1) return 50;
-    return 0; // v === 0
-  },
-
-  /* 入睡时间选项（从晚上到次日凌晨） */
-  sleepTimeOptions: [
-    { label: '20:30', value: 8.5, scoreAxis: -3.5 },
-    { label: '21:00', value: 9,   scoreAxis: -3 },
-    { label: '21:30', value: 9.5, scoreAxis: -2.5 },
-    { label: '22:00', value: 10,  scoreAxis: -2 },
-    { label: '22:30', value: 10.5,scoreAxis: -1.5 },
-    { label: '23:00', value: 11,  scoreAxis: -1 },
-    { label: '23:30', value: 11.5,scoreAxis: -0.5 },
-    { label: '00:00', value: 0,   scoreAxis: 0 },
-    { label: '00:30', value: 0.5, scoreAxis: 0.5 },
-    { label: '01:00', value: 1,   scoreAxis: 1 },
-    { label: '01:30', value: 1.5, scoreAxis: 1.5 },
-    { label: '02:00', value: 2,   scoreAxis: 2 },
-    { label: '02:30', value: 2.5, scoreAxis: 2.5 },
-    { label: '03:00', value: 3,   scoreAxis: 3 },
-    { label: '03:30', value: 3.5, scoreAxis: 3.5 },
-    { label: '04:00', value: 4,   scoreAxis: 4 }
-  ],
-
-  /* 入睡时间评分（统一函数，所有位置调用） */
-  scoreSleepTime(rawValue) {
-    if (rawValue === null || rawValue === undefined || rawValue === '') return null;
-    const v = Number(rawValue);
-    const option = this.sleepTimeOptions.find(o => Number(o.value) === v);
-    if (!option) return null;
-    const x = option.scoreAxis;
-    if (x < 0) return 100;
-    if (x > 2) return 0;
-    return Math.round(100 * (2 - x) / 2);
-  },
-
-  /* 判断某周是否与某月有重叠（任意一天落在该月即算） */
-  weekOverlapsMonth(yw, year, month) {
-    const days = this.getWeekDays(yw);
-    return days.some(dateStr => {
-      const d = new Date(dateStr);
-      return d.getFullYear() === year && d.getMonth() + 1 === month;
-    });
-  },
-
-  /* 获取与某月有重叠的所有周key */
-  getWeeksOverlappingMonth(year, month) {
-    const keys = new Set();
-    const daysInMonth = new Date(year, month, 0).getDate();
-    for (let d = 1; d <= daysInMonth; d++) {
-      keys.add(this.dateToYW(this.dateStr(new Date(year, month - 1, d))));
-    }
-    return [...keys].sort((a, b) => this.getWeekDays(a)[0].localeCompare(this.getWeekDays(b)[0]));
-  },
-
-  /* 某周大部分天数所在的月份（>=4天即归属），返回 "YYYY-MM" */
-  weekPrimaryMonth(yw) {
-    const days = this.getWeekDays(yw);
-    const counts = {};
-    for (const dateStr of days) {
-      const d = new Date(dateStr);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      counts[key] = (counts[key] || 0) + 1;
-    }
-    return Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
-  },
-
-  /* 某周是否归属于指定月份（大部分天数在该月） */
-  weekBelongsToMonth(yw, year, month) {
-    const key = `${year}-${String(month).padStart(2, '0')}`;
-    return this.weekPrimaryMonth(yw) === key;
-  },
-
-  /* 计算单日综合分（供统计日历使用） */
-  calcDailyScore(dateStr, rec = STORE.getDaily(dateStr)) {
-    const special = {applies:false};
-    if (!rec && !special.applies) return { hasRecord: false, dailyScore: null };
-    const safeRec = rec || {tasks:[],review:{}};
-    const rv = safeRec.review || {};
-    const dims = rv.dimensions || {};
-    const tasks = safeRec.tasks || [];
-    const done = tasks.filter(t => t.completed).length;
-    const total = tasks.length;
-    const hasReviewData = rv.sleepHours !== undefined || rv.sleepTime !== undefined || rv.focus !== undefined || rv.phoneRule !== undefined || rv.screenTime !== undefined || Object.values(dims).some(v => v) || MusclePlan.summary(rv).recorded;
-
-    if (total === 0 && !hasReviewData && !special.applies) return { hasRecord: false, dailyScore: null };
-
-    // Task completion relative to the configured threshold.
-    const V = total > 0 ? done / total : 0;
-    const AF = V >= (Preferences.get().rate/100) ? 100 : V === 0 ? 0 : (V / (Preferences.get().rate/100)) * 100;
-
-    // AG: Electronics = 手机30% + 碎片70%
-    const phoneV = rv.phoneRule !== undefined ? rv.phoneRule : null;
-    const screenV = rv.screenTime !== undefined ? rv.screenTime : null;
-    const AG_daily = (this.scorePhoneRule(phoneV)||0)*0.30 + (this.scoreScreenTime(screenV)||0)*0.70;
-
-    // AH: 生活习惯 = 睡眠时长40% + 入睡时间30% + 定力20% + 护肤10%
-    const sleepH = rv.sleepHours !== undefined ? rv.sleepHours : null;
-    const sleepT = rv.sleepTime !== undefined ? rv.sleepTime : null;
-    let sleepDurScoreD = 0;
-    if (sleepH !== null) {
-      if (sleepH >= Preferences.get().sleep) sleepDurScoreD = 100;
-      else if ((Preferences.get().sleep - sleepH) <= 1) sleepDurScoreD = 100 - Math.round(20 * (Preferences.get().sleep - sleepH));
-      else sleepDurScoreD = Math.max(0, 80 - Math.round(40 * (Preferences.get().sleep - sleepH - 1)));
-    }
-    const sleepTimeScoreD = this.scoreSleepTime(sleepT) || 0;
-    const focusV = rv.focus !== undefined ? rv.focus : null;
-    const focusScoreD = focusV !== null ? (focusV >= 1 ? 100 : focusV === -1 ? 40 : 0) : 0;
-    const hasSkincareD = !!dims.skincare;
-    const skincareScoreD = hasSkincareD ? 100 : 0;
-    const AH_daily = Math.round(sleepDurScoreD*0.40 + sleepTimeScoreD*0.30 + focusScoreD*0.20 + skincareScoreD*0.10);
-
-    const exercise=MusclePlan.summary(rv);
-    const AJ_dailyV=exercise.score;
-
-    // Weights are configured in preferences.
-    const rawScore = Preferences.weighted(AF,AJ_dailyV,AH_daily,AG_daily);
-    const baseScore = Math.round((rawScore-exercise.bonus)*100)/100;
-    const dailyScore = Math.max(0, Math.min(100, Math.round(rawScore*100)/100));
-
-    return { hasRecord: true, dailyScore, baseScore, specialtyScore:special.applies?special.score:null, specialtyAdjustment:special.applies?special.adjustment:0, taskScore: Math.round(AF), electronicsScore: Math.round(AG_daily), sleepScore: AH_daily, focusScore: focusScoreD, exercisePoints: exercise.points, exerciseBonus:exercise.bonus, exerciseScore: AJ_dailyV };
-  },
-
-  // 用已显示的日综合分求均值，按百分之一分累加，避免小数舍入误差。
-  weekScores(yw, allDaily=STORE.getAllDaily()) {
-    const today=this.todayStr();
-    let sum=0, exerciseSum=0, count=0, elapsed=0;
-    const average=()=>count ? Math.round(sum/count)/100 : null;
-    const series=this.getWeekDays(yw).map(date=>{
-      const rec=allDaily[date];
-      const eligible=date<=today;
-      if(eligible) elapsed++;
-      const score=eligible && rec && !rec.financeOnly ? this.calcDailyScore(date,rec) : null;
-      const hasRecord=!!score?.hasRecord && Number.isFinite(score.dailyScore);
-      if(hasRecord){
-        sum+=Math.round(score.dailyScore*100);
-        exerciseSum+=score.exerciseScore;
-        count++;
-      }
-      return {date,label:date.slice(5),hasRecord,dailyScore:hasRecord?score.dailyScore:null,
-        runningAverage:eligible?average():null};
-    });
-    return {series,average:average(),count,elapsed,exerciseAverage:count?exerciseSum/count:0};
-  },
+  ...PlanCore.Score,
   calcWeeklyStats(yw) {
     const days=this.getWeekDays(yw);
     const allDaily=STORE.getAllDaily();
     const records=days.map(d=>d<=this.todayStr() ? allDaily[d]||null : null);
 
     // 收集原始数据
-    const Ds=[], Us=[], Rs=[], STs=[], Os=[], phoneVs=[], exCounts=[], hasSwims=[], hasSocials=[];
+    const Ds=[], Us=[], Rs=[], STs=[], phoneVs=[], exCounts=[], hasSwims=[], hasSocials=[];
     let incomeTotal=0, expenseTotal=0;
 
     for(const rec of records) {
-      if(rec?.financeOnly){incomeTotal+=(rec.review?.incomeItems||[]).reduce((a,b)=>a+b,0);expenseTotal+=(rec.review?.expenseItems||[]).reduce((a,b)=>a+b,0);Ds.push(null);Us.push(null);Rs.push(null);STs.push(null);Os.push(null);phoneVs.push(null);exCounts.push(null);hasSwims.push(null);hasSocials.push(null);continue;}
-      if(!rec){ Ds.push(null); Us.push(null); Rs.push(null); STs.push(null); Os.push(null); phoneVs.push(null); exCounts.push(null); hasSwims.push(null); hasSocials.push(null); continue; }
+      if(rec?.financeOnly){incomeTotal+=(rec.review?.incomeItems||[]).reduce((a,b)=>a+b,0);expenseTotal+=(rec.review?.expenseItems||[]).reduce((a,b)=>a+b,0);Ds.push(null);Us.push(null);Rs.push(null);STs.push(null);phoneVs.push(null);exCounts.push(null);hasSwims.push(null);hasSocials.push(null);continue;}
+      if(!rec){ Ds.push(null); Us.push(null); Rs.push(null); STs.push(null);  phoneVs.push(null); exCounts.push(null); hasSwims.push(null); hasSocials.push(null); continue; }
 
       // 任务完成率
       const totalTasks=(rec.tasks||[]).length;
@@ -1180,9 +1008,7 @@ const Score = {
       // 睡眠时长
       Rs.push(rv.sleepHours!==undefined?rv.sleepHours:null);
       // 入睡时间（12pm后小时数，11=23:00）
-      STs.push(rv.sleepTime!==undefined?rv.sleepTime:null);
-      // 定力
-      Os.push(rv.focus!==undefined?rv.focus:null);
+      STs.push(this.sleepTimeOptions.find(o=>o.value===rv.sleepTime)?.scoreAxis ?? null);
       // 手机禁用等级
       phoneVs.push(rv.phoneRule!==undefined?rv.phoneRule:null);
 
@@ -1204,42 +1030,14 @@ const Score = {
     const V=avg(Ds);                                         // 周均完成率
     const W=avg(Us);                                         // 周均碎片时间
     const X_sleep=avg(Rs);                                   // 周均睡眠时长
-    const X_sleepT=avg(STs);                                 // 周均入睡时间
+    const X_sleepT=STs.some(v=>v!==null) ? (avg(STs)+24)%24 : null;                                 // 周均入睡时间
     const avgPhone=avg(phoneVs);                             // 周均手机禁用等级
 
-    // === V3 得分计算 ===
-
-    // AF: 任务完成分
-    const AF=V>=(Preferences.get().rate/100)?100:V===0?0:(V/(Preferences.get().rate/100))*100;
-
-    // AG: 电子产品分 = 手机30% + 碎片70%
-    const phoneScoreWeekly=this.scorePhoneRule(avgPhone);
-    const screenScoreWeekly=this.scoreScreenTime(W);
-    const AG=(phoneScoreWeekly||0)*0.30+(screenScoreWeekly||0)*0.70;
-
-    // AH: 睡眠/生活习惯分
-    //   时长分（基准≥${Preferences.get().sleep}h）
-    let sleepDurScoreWeekly=0;
-    if(X_sleep>=Preferences.get().sleep)sleepDurScoreWeekly=100;
-    else if((Preferences.get().sleep-X_sleep)<=1)sleepDurScoreWeekly=100-20*(Preferences.get().sleep-X_sleep);
-    else sleepDurScoreWeekly=Math.max(0,80-40*(Preferences.get().sleep-X_sleep-1));
-    //   入睡时间分（统一调用 Score.scoreSleepTime）
-    const sleepTimeScoreWeekly=this.scoreSleepTime(X_sleepT);
-    const sleepScoreWeekly=sleepTimeScoreWeekly!==null?Math.round(sleepDurScoreWeekly*0.6+sleepTimeScoreWeekly*0.4):sleepDurScoreWeekly;
-
-    //   定力分
-    const Y=Os.filter(v=>v!==null).reduce((a,b)=>a+b,0);
-    const focusScoreWeekly=Y>=1?(Y>4?100:60):Y>=-2?30:0;
-
-    //   护肤比例
-    const skincareDays=records.filter(r=>r&&r.review&&r.review.dimensions&&r.review.dimensions.skincare).length;
-    const validDays=records.filter(r=>r!==null&&!r.financeOnly).length;
-    const skincareScoreWeekly=validDays>0?Math.round(skincareDays/validDays*100):0;
-
-    //   AH = 睡眠时长40% + 入睡时间30% + 定力20% + 护肤10%
-    const AH=Math.round(sleepScoreWeekly*0.40+focusScoreWeekly*0.20+skincareScoreWeekly*0.10+(sleepTimeScoreWeekly!==null?sleepTimeScoreWeekly*0.30:sleepDurScoreWeekly*0.30));
-
-    // AJ: 锻炼分（纯锻炼，游泳优先规则）
+    const scores=records.map((r,i)=>r && !r.financeOnly ? this.calcDailyScore(days[i],r) : null).filter(s=>s?.hasRecord);
+    const validDays=scores.length;
+    const AF=avg(scores.map(s=>s.taskScore));
+    const AG=avg(scores.map(s=>s.electronicsScore));
+    const AH=avg(scores.map(s=>s.sleepScore));
     const anySwim=hasSwims.some(v=>v===true);
     const avgEx=avg(exCounts);
     const {average:AE,count:scoredDays,elapsed:elapsedDays,exerciseAverage:AJ}=this.weekScores(yw,allDaily);
@@ -1247,7 +1045,7 @@ const Score = {
     // 周社交天数（信息展示用）
     const socialDays=hasSocials.reduce((a,b)=>a+b,0);
 
-    return {V,W,X:X_sleep,X_sleepT,Y,avgEx,avgPhone,anySwim,socialDays,AF,AG,AH,AJ,AE,scoredDays,elapsedDays,incomeTotal,expenseTotal,dayCount:days.length,validDayCount:validDays};
+    return {V,W,X:X_sleep,X_sleepT,avgEx,avgPhone,anySwim,socialDays,AF,AG,AH,AJ,AE,scoredDays,elapsedDays,incomeTotal,expenseTotal,dayCount:days.length,validDayCount:validDays};
   }
 };
 
@@ -1354,7 +1152,7 @@ const Tasks={
       <div class="add-hint">输入法按 Enter 只用于确认文字；添加任务请点右侧 +。</div>
     </div></div>`;
 
-    html+=`<div class="card"><label class="card-title" for="taskNotes">日反思</label><textarea id="taskNotes" rows="3" placeholder="写下这一天的反思" onchange="Tasks._collectForm()">${escapeHtml(rec.notes||'')}</textarea></div>`;
+    html+=`<div class="card"><label class="card-title" for="taskNotes">日反思</label><textarea id="taskNotes" oninput="Tasks._collectForm()" rows="3" placeholder="写下这一天的反思" onchange="Tasks._collectForm()">${escapeHtml(rec.notes||'')}</textarea></div>`;
     html+=CarryoverDraft.render(this._date,TaskTime.planDay());
     html+=Tasks._renderWeeklyPlan();
 
@@ -1534,7 +1332,7 @@ const Tasks={
       <button class="btn btn-outline btn-sm" onclick="Tasks._addWeekGoal()">+</button>
       <div class="add-hint">周目标同样不再用 Enter 添加，请点 +。</div>
     </div></div>`;
-    h+=`<div class="card"><label class="card-title" for="weeklyReflection">周回顾 <small>${yw}</small></label><textarea id="weeklyReflection" rows="4" data-week="${yw}" placeholder="写下这一周的回顾" onchange="Tasks._saveWeeklyReflection(this)">${escapeHtml(plan.reflection||'')}</textarea></div>`;
+    h+=`<div class="card"><label class="card-title" for="weeklyReflection">周回顾 <small>${yw}</small></label><textarea id="weeklyReflection" oninput="Tasks._saveWeeklyReflection(this)" rows="4" data-week="${yw}" placeholder="写下这一周的回顾" onchange="Tasks._saveWeeklyReflection(this)">${escapeHtml(plan.reflection||'')}</textarea></div>`;
     return h;
   },
   _saveWeeklyReflection(field){
@@ -1619,6 +1417,7 @@ const Tasks={
     const notes=document.getElementById('taskNotes');
     if(notes && notes.value!==(STORE.getDaily(this._date)?.notes||''))this._collectForm();
     this._saveWeeklyReflection(document.getElementById('weeklyReflection'));
+    PlanSync.flush();
     const rec=this._getOrCreate();
     const tasks=rec.tasks||[];
     const done=tasks.filter(t=>t.completed).length;
@@ -1672,30 +1471,7 @@ const Review={
     const exercise=MusclePlan.summary(rv);
     const AJ_daily=exercise.recorded?exercise.score:null;
 
-    // 生活习惯基础分（固定权重，空值按0计，不缩权）
-    const sleepH=rv.sleepHours!==undefined?rv.sleepHours:null;
-    const sleepT=rv.sleepTime!==undefined?rv.sleepTime:null;
-    const focusV=rv.focus!==undefined?rv.focus:null;
-    const hasSkincare=!!dims.skincare;
-
-    let sleepDurScore=0;
-    if(sleepH!==null){
-      if(sleepH>=Preferences.get().sleep)sleepDurScore=100;
-      else if((Preferences.get().sleep-sleepH)<=1)sleepDurScore=100-Math.round(20*(Preferences.get().sleep-sleepH));
-      else sleepDurScore=Math.max(0,80-Math.round(40*(Preferences.get().sleep-sleepH-1)));
-    }
-
-    const sleepTimeScore=Score.scoreSleepTime(sleepT)||0;
-
-    let focusScore=0;
-    if(focusV!==null) focusScore=focusV>=1?100:focusV===-1?40:focusV===-2?0:0;
-
-    const skincareScore=hasSkincare?100:0;
-
-    // 固定权重综合（未填项按0分计，确保单项满分不带动整体变绿）
-    const anyHabitFilled=sleepH!==null||sleepT!==null||focusV!==null||hasSkincare;
-    const habitScore=anyHabitFilled?Math.round(sleepDurScore*0.40+sleepTimeScore*0.30+focusScore*0.20+skincareScore*0.10):null;
-
+    const {sleepDurScore,sleepTimeScore,skincareScore,habitScore}=Score.habitParts(rv);
     // 电子产品分：手机30% + 碎片70%
     const phoneV=rv.phoneRule!==undefined?rv.phoneRule:null;
     const screenV=rv.screenTime!==undefined?rv.screenTime:null;
@@ -1704,7 +1480,7 @@ const Review={
     const anyElecFilled=phoneV!==null||(screenV!==null&&screenV!==undefined);
     const elecScore=anyElecFilled?Math.round((phoneScore||0)*0.30+(screenScore||0)*0.70):null;
 
-    return {AJ_daily,habitScore,elecScore,sleepDurScore,sleepTimeScore,focusScore,skincareScore,phoneScore,screenScore};
+    return {AJ_daily,habitScore,elecScore,sleepDurScore,sleepTimeScore,skincareScore,phoneScore,screenScore};
   },
 
   _scoreState(score){
@@ -1719,15 +1495,12 @@ const Review={
   _collectForm(){
     const rec=this._getOrCreate();if(!rec.review)rec.review={dimensions:{}};
     const rv=rec.review;
-    // 定力 segmented（支持取消，可能无active）
-    const focusEl=document.querySelector('#seg-focus button.active');
-    rv.focus=focusEl?parseInt(focusEl.dataset.v):undefined;
     // 手机禁用 segmented（支持取消）
     const phoneEl=document.querySelector('#seg-phone button.active');
     rv.phoneRule=phoneEl?parseInt(phoneEl.dataset.v):undefined;
     // 数字字段
     for(const id of['sleepHours','sleepTime','screenTime']){
-      const el=document.getElementById('rv_'+id);if(el){const v=parseFloat(el.value);rv[id]=isNaN(v)?undefined:v;}
+      const el=document.getElementById('rv_'+id);if(el){const v=parseFloat(el.value);rv[id]=isNaN(v)?undefined:Math.min(24,Math.max(0,v));if(rv[id]!==undefined&&rv[id]!==v)el.value=rv[id];}
     }
     // 新联系人
     const socialEl=document.getElementById('rv_newClassmates');if(socialEl)rv.newClassmates=socialEl.value.trim();
@@ -1781,7 +1554,7 @@ const Review={
     html+=`<div class="card-title">🌿 生活习惯</div><div class="review-section">`;
 
     html+=`<h4 style="font-size:var(--fs-xs);font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:2px">😴 睡眠（时长参考：${Preferences.get().sleep} 小时）</h4>`;
-    html+=`<div class="habit-row"><span class="rv-label">睡眠时长（小时）</span><span class="rv-input"><div class="stepper"><button onclick="Review.adjustNumberField('sleepHours',0,0.5,-1,0)">−</button><input type="number" id="rv_sleepHours" value="${rv.sleepHours!==undefined?rv.sleepHours:''}" step="0.5" min="0" placeholder="起始 0h" style="width:72px;text-align:center;border-radius:var(--radius-full);font-weight:600" oninput="Review._updateCardColors()"><button onclick="Review.adjustNumberField('sleepHours',0,0.5,1,0)">+</button></div></span></div>`;
+    html+=`<div class="habit-row"><span class="rv-label">睡眠时长（小时）</span><span class="rv-input"><div class="stepper"><button onclick="Review.adjustNumberField('sleepHours',0,0.5,-1,0)">−</button><input type="number" id="rv_sleepHours" value="${rv.sleepHours!==undefined?rv.sleepHours:''}" step="0.5" min="0" max="24" placeholder="起始 0h" style="width:72px;text-align:center;border-radius:var(--radius-full);font-weight:600" oninput="Review._updateCardColors()"><button onclick="Review.adjustNumberField('sleepHours',0,0.5,1,0)">+</button></div></span></div>`;
     // 入睡时间 select
     const currSleepTime=rv.sleepTime!==undefined?rv.sleepTime:'';
     let sleepOpts='<option value="">未记录</option>';
@@ -1790,20 +1563,12 @@ const Review={
     }
     html+=`<div class="habit-row"><span class="rv-label">入睡时间</span><span class="rv-input"><select id="rv_sleepTime" onchange="Review._updateCardColors()" style="width:100px;text-align:center;border-radius:var(--radius-full);font-weight:600;min-height:44px">${sleepOpts}</select></span></div>`;
 
-    html+=`<h4 style="font-size:var(--fs-xs);font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin:8px 0 2px">🎯 定力</h4>`;
-    const focusVal=rv.focus!==undefined?rv.focus:0;
-    html+=`<div class="habit-row"><span class="rv-label">定力评估</span><span class="rv-input"><div class="segmented" id="seg-focus">
-      <button data-v="1" class="${focusVal===1?'active':''}" onclick="Review._segClickToggle(this,'seg-focus')">+1</button>
-      <button data-v="-1" class="${focusVal===-1?'active':''}" onclick="Review._segClickToggle(this,'seg-focus')">-1</button>
-      <button data-v="-2" class="${focusVal===-2?'active':''}" onclick="Review._segClickToggle(this,'seg-focus')">-2</button>
-    </div></span></div>`;
-
     html+=`<h4 style="font-size:var(--fs-xs);font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin:8px 0 2px">🧴 护肤</h4>`;
     html+=`<div class="habit-row"><span class="rv-label">完成护肤</span><span class="rv-input"><div class="toggle ${dims.skincare?'on':''}" id="rv_skincare" onclick="Review._toggleDim(this);Review._updateCardColors()"></div></span></div>`;
 
     html+=`<h4 style="font-size:var(--fs-xs);font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin:8px 0 2px">👥 新联系人</h4>`;
     html+=`<div class="habit-row"><span class="rv-label">新联系人</span><span class="rv-input"><input type="text" id="rv_newClassmates" value="${escapeHtml(rv.newClassmates||'')}" placeholder="填写姓名，多个逗号分隔" style="width:180px;text-align:left;border-radius:var(--radius-full);font-size:var(--fs-sm)" oninput="Review._updateCardColors()"></span></div>`;
-    html+=`<div style="font-size:var(--fs-xs);color:var(--text-muted);margin-top:4px;position:relative;z-index:1">评分权重：睡眠时长40% · 入睡时间30% · 定力20% · 护肤10%</div>`;
+    html+=`<div style="font-size:var(--fs-xs);color:var(--text-muted);margin-top:4px;position:relative;z-index:1">评分权重：睡眠时长 50% · 入睡时间 37.5% · 护肤 12.5%</div>`;
     html+=`</div></div>`;
 
     /* ====== 模块3: 电子产品使用习惯 ====== */
@@ -1817,13 +1582,13 @@ const Review={
       <button data-v="2" class="${rv.phoneRule===2?'active':''}" onclick="Review._segClickToggle(this,'seg-phone')">2</button>
     </div></span></div>`;
     html+=`<div style="font-size:var(--fs-xs);color:var(--text-muted);margin-left:4px">0=未禁用 · 1=部分禁用(50分) · 2=严格禁用(100分)</div>`;
-    html+=`<div class="habit-row"><span class="rv-label">碎片信息时间（小时）</span><span class="rv-input"><input type="number" id="rv_screenTime" value="${rv.screenTime!==undefined?rv.screenTime:''}" step="0.5" placeholder="基准 ≤${Preferences.get().screen}h" style="width:96px;text-align:center;border-radius:var(--radius-full);font-weight:600" oninput="Review._updateCardColors()"></span></div>`;
-    html+=`<div style="font-size:var(--fs-xs);color:var(--text-muted);margin-top:4px;position:relative;z-index:1">评分权重：手机禁用30% · 碎片控制70% ｜ 满分：禁用2级(50分) · ≤${Preferences.get().screen}h→100分</div>`;
+    html+=`<div class="habit-row"><span class="rv-label">碎片信息时间（小时）</span><span class="rv-input"><input type="number" id="rv_screenTime" min="0" max="24" value="${rv.screenTime!==undefined?rv.screenTime:''}" step="0.5" placeholder="基准 ≤${Preferences.get().screen}h" style="width:96px;text-align:center;border-radius:var(--radius-full);font-weight:600" oninput="Review._updateCardColors()"></span></div>`;
+    html+=`<div style="font-size:var(--fs-xs);color:var(--text-muted);margin-top:4px;position:relative;z-index:1">评分权重：手机禁用30% · 碎片控制70% ｜ 满分：禁用2级(100分) · ≤${Preferences.get().screen}h→100分</div>`;
     html+=`</div></div>`;
 
 
     // 备注
-    html+=`<div class="card score-empty"><textarea id="rv_notes" placeholder="备注/反思...">${escapeHtml(rv.notes||'')}</textarea></div>`;
+    html+=`<div class="card score-empty"><textarea id="rv_notes" oninput="Review._collectForm()" placeholder="备注/反思...">${escapeHtml(rv.notes||'')}</textarea></div>`;
 
     // 保存
     html+=`<button class="btn btn-primary" onclick="Review.save()">💾 保存回顾</button>`;
@@ -1957,6 +1722,7 @@ const Review={
     STORE.setDaily(this._date,rec);
     const el=document.getElementById('reviewStatus');
     el.textContent='✅ 已保存';el.style.color='var(--success)';
+    PlanSync.flush();
     showToast('回顾已保存','success');
   }
 };
@@ -2049,29 +1815,29 @@ const Stats={
     html+=Stats._renderHeatmap(allDaily);
 
     // 周统计表（V3 更新公式）
-    html+=`<div class="card"><div class="card-title">📋 本周统计 (${yw}) — V3 评分公式</div>
+    html+=`<div class="card"><div class="card-title">📋 本周统计 (${yw}) · 各项日均</div>
       <div style="overflow-x:auto"><table class="stat-table">
         <thead><tr>
-          <th>V<br>周均完成率</th><th>W<br>周均碎片h</th><th>X₁<br>周均睡眠h</th><th>X₂<br>周均入睡</th><th>Y<br>定力合计</th>
+          <th>V<br>周均完成率</th><th>W<br>周均碎片h</th><th>X₁<br>周均睡眠h</th><th>X₂<br>周均入睡</th>
           <th>AF<br>任务分<br><small>${Preferences.get().taskWeight}%</small></th><th>AG<br>电子产品<br><small>${Preferences.get().screenWeight}%</small></th><th>AH<br>生活习惯<br><small>${Preferences.get().habitWeight}%</small></th><th>AJ<br>锻炼分<br><small>${Preferences.get().sportWeight}%</small></th><th class="hl">AE<br>总分</th>
         </tr></thead>
         <tbody><tr>
-          <td>${ws.V.toFixed(2)}</td><td>${ws.W.toFixed(1)}</td><td>${ws.X.toFixed(1)}</td><td>${ws.X_sleepT!==null?ws.X_sleepT.toFixed(1):'-'}</td><td>${ws.Y}</td>
+          <td>${Math.round(ws.V*100)}%</td><td>${ws.W.toFixed(1)}</td><td>${ws.X.toFixed(1)}</td><td>${Score.formatClock(ws.X_sleepT)}</td>
           <td>${Math.round(ws.AF)}</td><td>${Math.round(ws.AG)}</td><td>${Math.round(ws.AH)}</td><td>${Math.round(ws.AJ)}</td>
           <td class="hl">${ws.AE??'—'}</td>
         </tr></tbody>
       </table></div>
       <div style="font-size:var(--fs-xs);color:var(--text-muted);margin-top:6px;line-height:1.6">
-        <strong>AF</strong>=IF(V≥${Preferences.get().rate}%,100,V=0,0,(V/${Preferences.get().rate}%)*100) ｜
+        <strong>AF</strong>=每天按实际完成率 ÷ ${Preferences.get().rate}% 计，最高 100 分 ｜
         <strong>AG</strong>=手机30%+碎片70%（满分：禁用2级·碎片≤${Preferences.get().screen}h）<br>
-        <strong>AH</strong>=睡眠时长40%+入睡30%+定力20%+护肤10%（基准：≥${Preferences.get().sleep}h）<br>
+        <strong>AH</strong>=睡眠时长 50% + 入睡 37.5% + 护肤 12.5%（基准：≥${Preferences.get().sleep}h）<br>
         <strong>AJ</strong>=有效日的运动得分均值<br>
         <strong>AE</strong>= 有效日综合分均值（保留零分，跳过空白日和未来日期）
         ${ws.anySwim?'🏊 本周已做有氧训练':''} ${ws.socialDays>0?`👥 本周${ws.socialDays}天新联系人`:''}
       </div>
     </div>`;
 
-    html+=Preferences.form()+OwnServer.form();
+    html+=Preferences.form()+`<div class="card"><div class="card-title">同步与备份</div><button class="btn btn-outline btn-sm" onclick="PlanSync.open()">电脑备份与 Cloudflare</button></div>`+OwnServer.form();
     // 按钮组
     html+=`<div class="card"><div class="card-title">🔧 工具</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -2155,16 +1921,10 @@ const Stats={
     for(let m=1;m<=12;m++){
       const daysInMonth=new Date(year,m,0).getDate();
       const firstDow=new Date(year,m-1,1).getDay();
-      // 月均分（含空白日）
-      let totalScore=0;const totalDays=daysInMonth;
-      for(let d=1;d<=daysInMonth;d++){
-        const ds=Score.dateStr(new Date(year,m-1,d));
-        const score=Score.calcDailyScore(ds);
-        totalScore+=score.hasRecord&&score.dailyScore!==null?score.dailyScore:0;
-      }
-      const avgScore=Math.round(totalScore/totalDays);
+      const monthDates=Array.from({length:daysInMonth},(_,i)=>Score.dateStr(new Date(year,m-1,i+1)));
+      const avgScore=Reports.summary(monthDates,allDaily).average;
       h+=`<div onclick="Stats._calMonth=${m};Stats.render()" style="cursor:pointer;border-radius:var(--radius-sm);padding:6px;border:1px solid var(--border);background:var(--card-bg)">
-        <div style="font-size:11px;font-weight:700;text-align:center;color:var(--text-strong);margin-bottom:2px">${monthNames[m-1]}<span style="font-size:9px;color:var(--text-muted);margin-left:2px">${avgScore>0?avgScore+'分':''}</span></div>
+        <div style="font-size:11px;font-weight:700;text-align:center;color:var(--text-strong);margin-bottom:2px">${monthNames[m-1]}<span style="font-size:9px;color:var(--text-muted);margin-left:2px">${avgScore!==null?avgScore+'分':''}</span></div>
         <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:1px;text-align:center;font-size:7px;color:var(--text-muted)">`;
       for(const dl of dowLabels)h+=`<div>${dl}</div>`;
       for(let i=0;i<firstDow;i++)h+=`<div></div>`;
@@ -2363,16 +2123,11 @@ const Stats={
         const d=new Date(today.getFullYear(),today.getMonth()-i,1);
         const year=d.getFullYear(),month=d.getMonth()+1;
         const daysInMonth=new Date(year,month,0).getDate();
-        let total=0;
-        for(let day=1;day<=daysInMonth;day++){
-          const ds=Score.dateStr(new Date(year,month-1,day));
-          const s=Score.calcDailyScore(ds);
-          total+=s.hasRecord&&s.dailyScore!==null?s.dailyScore:0;
-        }
-        const avg=Math.round(total/daysInMonth);
+        const dates=Array.from({length:daysInMonth},(_,i)=>Score.dateStr(new Date(year,month-1,i+1)));
+        const avg=Reports.summary(dates,allDaily).average;
         const bg=avg>=85?'#bbf7d0':avg>=70?'#dcfce7':avg>=50?'#fef3c7':avg>0?'#fecaca':'#F1F5F9';
-        h+=`<div title="${year}年${monthNames[month-1]} 月均${avg}分" style="width:44px;height:44px;border-radius:6px;background:${bg};cursor:pointer;font-size:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--text-strong);font-weight:700;line-height:1.1" onclick="Stats._calYear=${year};Stats._calMonth=${month};Stats.render()">
-          <span style="font-size:11px">${avg}</span><span style="font-size:8px;color:var(--text-muted)">${month}月</span>
+        h+=`<div title="${year}年${monthNames[month-1]} 月均${avg??"—"}分" style="width:44px;height:44px;border-radius:6px;background:${bg};cursor:pointer;font-size:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--text-strong);font-weight:700;line-height:1.1" onclick="Stats._calYear=${year};Stats._calMonth=${month};Stats.render()">
+          <span style="font-size:11px">${avg??"—"}</span><span style="font-size:8px;color:var(--text-muted)">${month}月</span>
         </div>`;
       }
       h+=`</div>`;
@@ -2398,7 +2153,7 @@ const Stats={
       detail+=`📋 任务：完成 ${done}/${total}（${total>0?Math.round(done/total*100):0}%）\n`;
       detail+=`📱 电子产品：${score.electronicsScore!=null?score.electronicsScore+'分':'未记录'}\n`;
       detail+=`🌿 生活习惯：${score.sleepScore!=null?score.sleepScore+'分':'未记录'}\n`;
-      detail+=`🎯 定力：${score.focusScore!=null?score.focusScore+'分':'未记录'}\n`;
+      detail+=`📌 任务得分：${score.taskScore} 分\n`;
       detail+=`💪 运动：${score.exercisePoints} 分贡献${score.exerciseBonus?'（含奖励 '+score.exerciseBonus+' 分）':''}\n`;
       detail+=`\n🏆 基础分：${score.baseScore??0} · 最终总分：${score.dailyScore!==null?score.dailyScore:'未计算'}/100`;
       const rv=safeRec.review||{};
@@ -2420,7 +2175,7 @@ const Stats={
       if(!weekCache[yw])weekCache[yw]=Score.calcWeeklyStats(yw);
       return weekCache[yw];
     };
-    const header=['日期','星期','完成数','计划总数','完成率','已完成训练项目','护肤','定力','新联系人','睡眠时长','入睡时间','手机禁用','碎片时间','备注','V','W','X1_睡眠h','X2_入睡','Y_定力','avgEx','AF','AG','AH','AJ','AE','日综合分','运动贡献','含运动奖励','运动状态'];
+    const header=['日期','星期','完成数','计划总数','完成率','已完成训练项目','护肤','新联系人','睡眠时长','入睡时间','手机禁用','碎片时间','备注','V','W','X1_睡眠h','X2_入睡','avgEx','AF','AG','AH','AJ','AE','日综合分','运动贡献','含运动奖励','运动状态'];
     const rows=[header.join(',')];
     for(const d of dates){
       const rec=allDaily[d];
@@ -2431,11 +2186,10 @@ const Stats={
       const row=[d,dow,done,total,total>0?(done/total).toFixed(4):0];
       row.push('"'+MusclePlan.completed(rv).join('、').replace(/"/g,'""')+'"');
       row.push(dims.skincare?1:0);
-      row.push(rv.focus||0);
       row.push('"'+((rv.newClassmates||'').replace(/"/g,'""'))+'"');
-      row.push(rv.sleepHours||0,rv.sleepTime||0,rv.phoneRule!==undefined?rv.phoneRule:'',rv.screenTime||0);
+      row.push(rv.sleepHours??'',Score.sleepTimeOptions.find(o=>o.value===rv.sleepTime)?.label??'',rv.phoneRule??'',rv.screenTime??'');
       row.push('"'+((rv.notes||'').replace(/"/g,'""'))+'"');
-      row.push(ws.V.toFixed(4),ws.W.toFixed(2),ws.X.toFixed(2),ws.X_sleepT!==null?ws.X_sleepT.toFixed(2):'',ws.Y,ws.avgEx.toFixed(2),Math.round(ws.AF),Math.round(ws.AG),Math.round(ws.AH),Math.round(ws.AJ),ws.AE??'');
+      row.push(ws.V.toFixed(4),ws.W.toFixed(2),ws.X.toFixed(2),ws.X_sleepT!=null?Score.formatClock(ws.X_sleepT):'',ws.avgEx.toFixed(2),Math.round(ws.AF),Math.round(ws.AG),Math.round(ws.AH),Math.round(ws.AJ),ws.AE??'');
       const score=Score.calcDailyScore(d,rec);
       row.push(score.dailyScore??'',score.exercisePoints??'',score.exerciseBonus??'',MusclePlan.status(rv));
       rows.push(row.join(','));
@@ -2453,9 +2207,24 @@ const Stats={
   },
 
   showRules(){
-    const rules=`综合分按任务、运动、生活习惯和电子产品四项权重加总。任务完成率达到 ${Preferences.get().rate}% 得满分。自定运动按清单完成比例计分。分类训练中，腿部和其他运动各占基础分的一半。有氧或三类非腿部运动达到非腿部基础分上限，每多一类加 2.5 分，奖励最多 5 分。分类训练总贡献不超过 15 分。周分为有效日综合分的平均值。任务、睡眠、碎片时间的参考值可在统计页调整。`;
+    const w=Preferences.get();
+    const rules=`每日满分 100，按下列权重合计，保留两位小数。当天有任务或有效评分记录时，缺项按零分计。
+
+任务 · ${w.taskWeight}%
+完成率达到 ${w.rate}% 得满分，否则按完成率 ÷ ${w.rate}% 计。并行任务分别计数，超时不另扣分。
+
+生活习惯 · ${w.habitWeight}%
+时长 50% · 入睡 37.5% · 护肤 12.5%。睡够 ${w.sleep} 小时得满分，少的第一小时每小时扣 20，之后每小时扣 40，最低零分。入睡不晚于 00:00 满分，之后每半小时少 25，02:00 起为零。新联系人只作记录。
+
+电子产品 · ${w.screenWeight}%
+手机等级 0 / 1 / 2 分别为 0 / 50 / 100 分，占 30%。碎片时间不超过 ${w.screen} 小时满分，每超 1 小时少 25 分，最低零分，占 70%。
+
+专项 · ${w.sportWeight}%
+腿部四项平分一半，另一半做三类其他运动或有氧即可拿满。超出的类别每类奖励 2.5 分，最多 5 分。计划休息或全身不适按基础满分，无奖励。腿部疼痛免扣腿部分。分类训练贡献最多 15 分，权重为零无奖励。自定清单按完成比例计，无额外奖励。
+
+周一至周日取有效日综合分均值。跳过未记录和未来日期，保留零分。改动「评分参考值」会重算历史。`;
     const overlay=document.createElement('div');overlay.className='modal-overlay';overlay.onclick=function(e){if(e.target===overlay)overlay.remove();};
-    overlay.innerHTML=`<div class="modal"><h3>📖 评分规则说明（V3）</h3><pre style="white-space:pre-wrap;font-size:var(--fs-sm);line-height:1.6;color:var(--text-main)">${rules}</pre><div class="btn-row"><button class="btn btn-primary btn-sm" onclick="this.closest('.modal-overlay').remove()">关闭</button></div></div>`;
+    overlay.innerHTML=`<div class="modal"><h3>📖 评分规则</h3><pre style="white-space:pre-wrap;font-size:var(--fs-sm);line-height:1.6;color:var(--text-main)">${rules}</pre><div class="btn-row"><button class="btn btn-primary btn-sm" onclick="this.closest('.modal-overlay').remove()">关闭</button></div></div>`;
     document.body.appendChild(overlay);
   },
 
@@ -2466,8 +2235,9 @@ const Stats={
     try {
       const backup = JSON.parse(await file.text());
       PublicBackup.validate(backup);
-      if (!confirm('用这份备份替换公开版的本地记录？')) return;
+      if (!confirm('用这份备份替换公开版的本地记录？恢复将断开 Cloudflare 自动同步。')) return;
       Stats.exportJSON();
+      PlanSync.disconnect();
       PublicBackup.restore(backup);
       location.reload();
     } catch (error) { showToast(error.message || '无法恢复这份备份','error'); }
@@ -2476,8 +2246,8 @@ const Stats={
   resetData(){
     Stats.exportJSON();
     const choice=prompt('此操作将清除数据（已自动备份）。\n\n1-仅清空日记录\n2-清空全部\n\n输入其他取消');
-    if(choice==='1'){localStorage.removeItem('cp_public_daily_records');showToast('日记录已清除','success');Stats.render();}
-    else if(choice==='2'){const t=prompt('请输入"确认重置"：');if(t==='确认重置'){for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k.startsWith('cp_public_'))localStorage.removeItem(k);}showToast('所有数据已清除','success');location.reload();}}
+    if(choice==='1'){PlanSync.disconnect();localStorage.removeItem('cp_public_daily_records');showToast('日记录已清除','success');Stats.render();}
+    else if(choice==='2'){const t=prompt('请输入"确认重置"：');if(t==='确认重置'){PlanSync.disconnect();for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k.startsWith('cp_public_'))localStorage.removeItem(k);}showToast('所有数据已清除','success');location.reload();}}
   }
 };
 
@@ -2617,6 +2387,7 @@ const Planning={
     setTimeout(()=>card.classList.remove('week-plan-highlight'),2000);
   },
   reminders(){
+    if(!STORE.getAnnualGoals().length && !Object.keys(STORE._read('monthly_plans',{})).length && !Object.keys(STORE._read('weekly_plans',{})).length)return '';
     const today=Score.todayStr(),year=Number(today.slice(0,4)),key=today.slice(0,7),all=STORE.getAnnualGoals(),months=STORE._read('monthly_plans',{}),prev=new Date(year,Number(key.slice(5))-2,1),prevKey=Score.dateStr(prev).slice(0,7);let rows=[];
     if(!all.some(x=>x.year===year&&this.items(x,true).length))rows.push([`${year} 年的新篇章，等待你写下年度目标。`,year,null,null]);
     if(!months[key]||!this.items(months[key]).length)rows.push([`${key} 月计划尚未制定，为这个月立下目标。`,year,key,null]);
@@ -2874,6 +2645,8 @@ async function init(){
     Tasks._date = TaskTime.planDay();
     Tasks.render();
     window._currentTab='tasks';
+    PlanSync.init();
+    Welcome.start();
   } catch(err) {
     console.error('[init failed]', err);
     const mount = document.getElementById('tasksContent');
@@ -2905,7 +2678,7 @@ function registerPWA(){
 registerPWA();
 
 document.addEventListener('DOMContentLoaded',init);
-window.addEventListener('resize',()=>{if(window._currentTab==='stats')Stats.render();});
+window.addEventListener('resize',()=>{if(window._currentTab==='stats' && !document.querySelector('#statsContent input:focus, #statsContent form:focus-within'))Stats.render();});
 window.addEventListener('scroll',()=>{const btn=document.getElementById('btnFloat');if(btn)btn.style.display=window.scrollY>400?'flex':'none';});
 </script>
 <script src="./vendor/figma-squircle.js?v=20261112-b1"></script>
