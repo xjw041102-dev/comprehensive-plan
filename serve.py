@@ -7,14 +7,15 @@ import os
 from pathlib import Path
 import sqlite3
 from http import HTTPStatus
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
+from start import LocalHandler
 from urllib.parse import urlsplit
 
 SITE = Path(__file__).resolve().parent / "site"
 MAX_BYTES = 8 * 1024 * 1024
 
 
-class PlanHandler(SimpleHTTPRequestHandler):
+class PlanHandler(LocalHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(SITE), **kwargs)
 

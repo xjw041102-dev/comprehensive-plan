@@ -35,7 +35,7 @@ const OwnServer = {
         if (result.backup===null) {report.textContent='服务端还没有记录，可先保存本机计划。';return;}
         PublicBackup.validate(result.backup);
         if (!confirm('用服务端版本替换本机计划？当前版本会同时下载为 JSON。')) return;
-        Stats.exportJSON();PublicBackup.restore(result.backup);
+        await PlanSync.beforeReplace();PublicBackup.restore(result.backup);
       }
       localStorage.setItem('cp_public_server_revision',String(result.revision));
       report.textContent = (push?'已保存':'已读取')+' · 版本 '+result.revision;

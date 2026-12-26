@@ -1,5 +1,6 @@
 """Local-only launcher and rotating, browser-independent plan backups."""
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -27,25 +28,113 @@ def valid(backup):
             and all(isinstance(data.get(k), list) for k in ('annual_goals', 'reward_log')))
 
 
+def binary(value, size=None):
+    if not isinstance(value, str):
+        return False
+    data = base64.b64decode(value, validate=True)
+    return (len(data) == size if size else len(data) >= 16) and base64.b64encode(data).decode() == value
+
+
+def packet(obj, size=None):
+    return (isinstance(obj, dict) and set(obj) == {'iv', 'body'} and
+            binary(obj['iv'], 12) and binary(obj['body'], size))
+
+
+def valid_header(h):
+    return (isinstance(h, dict) and set(h) == {'format','version','rounds','salt','check'} and
+            h['format'] == 'comprehensive-plan-encrypted' and h['version'] == 1 and
+            h['rounds'] == 600000 and binary(h['salt'], 16) and packet(h['check'], 18))
+
+
+def current(folder):
+    vault = folder / 'encrypted'
+    if not vault.exists() and not vault.is_symlink():
+        return None
+    if vault.is_symlink():
+        raise ValueError('Bad backup location')
+    h = json.loads((vault / 'header').read_bytes())
+    if not valid_header(h):
+        raise ValueError('Invalid backup configuration')
+    return h
+
+
+def write_new(path, raw):
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as file:
+        file.write(raw)
+        file.flush()
+        os.fsync(file.fileno())
+
+
 def store(folder, raw):
+    obj = json.loads(raw)
+    h = obj.get('header') if isinstance(obj, dict) else None
+    if h is None:
+        if len(raw) > 8*1024*1024 or not valid(obj):
+            raise ValueError()
+    elif set(obj) != {'header','payload'} or not valid_header(h) or not packet(obj['payload']):
+        raise ValueError()
     digest = hashlib.sha256(raw).hexdigest()[:16]
     with LOCK:
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        saved = current(folder)
+        if saved and saved != h:
+            raise PermissionError('Encryption required')
+        if h:
+            folder = folder / 'encrypted'
+            if not saved:
+                import tempfile
+                with tempfile.TemporaryDirectory(dir=folder.parent) as td:
+                    temp = Path(td) / 'encrypted'
+                    temp.mkdir(mode=0o700)
+                    write_new(temp / 'header', json.dumps(h).encode())
+                    write_new(temp / ('plan-' + datetime.now().strftime('%Y%m%d-%H%M%S%f-') + digest + '.json'), raw)
+                    temp.rename(folder)
+                return
         snapshots = sorted(x for x in folder.iterdir() if PATTERN.match(x.name) and x.is_file() and not x.is_symlink())
         if snapshots and snapshots[-1].name.endswith(digest + '.json') and snapshots[-1].read_bytes() == raw:
             return
         name = datetime.now().strftime('plan-%Y%m%d-%H%M%S%f-') + digest
         temp = folder / (name + '.tmp')
-        with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as file:
-            file.write(raw)
-            file.flush()
-            os.fsync(file.fileno())
+        write_new(temp, raw)
         temp.replace(folder / (name + '.json'))
         for old in snapshots[:-29]:
             old.unlink()
 
 
-class Handler(SimpleHTTPRequestHandler):
+class LocalHandler(SimpleHTTPRequestHandler):
+    timeout = 15
+
+    def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self' https://*.workers.dev")
+        super().end_headers()
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        if self.headers.get_all('Host') != ['127.0.0.1:%d' % self.server.server_port]:
+            self.send_error(403)
+            return False
+        return True
+
+    def list_directory(self, path):
+        self.send_error(404)
+
+    def send_head(self):
+        path = Path(self.translate_path(self.path))
+        try:
+            if path.is_dir():
+                path = path / 'index.html'
+            path.resolve().relative_to(SITE)
+        except (OSError, ValueError, RuntimeError):
+            self.send_error(404)
+            return None
+        return super().send_head()
+
+
+class Handler(LocalHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(SITE), **kwargs)
 
@@ -66,7 +155,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(403)
         path = urlsplit(self.path).path
         if path == '/api/desktop':
-            return self.reply(200, app=ID)
+            try:
+                with LOCK:
+                    header = current(self.server.folder)
+                return self.reply(200, app=ID, vault=header, supportsEncryption=True)
+            except (OSError, ValueError):
+                return self.reply(503, error='请检查电脑加密备份目录')
         if path.startswith('/api/'):
             return self.reply(404, error='此启动方式使用电脑备份，请在顶部配置云同步。')
         return super().do_GET()
@@ -78,13 +172,15 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(403)
         try:
             size = int(self.headers.get('Content-Length', 0))
-            if not 0 < size <= 8 * 1024 * 1024:
+            if not 0 < size <= 12 * 1024 * 1024:
                 return self.reply(413)
             raw = self.rfile.read(size)
-            if not valid(json.loads(raw)):
+            if len(raw) != size:
                 return self.reply(400)
             store(self.server.folder, raw)
             return self.reply(200, saved=True)
+        except PermissionError:
+            return self.reply(409)
         except (ValueError, RecursionError):
             return self.reply(400)
         except OSError:
@@ -111,7 +207,7 @@ def main():
         try:
             conn = HTTPConnection('127.0.0.1', args.port, timeout=2)
             conn.request('GET', '/api/desktop')
-            if json.loads(conn.getresponse().read(512)).get('app') == ID:
+            if json.loads(conn.getresponse().read(2048)).get('app') == ID:
                 print('已有综合计划在运行，请确认版本。', url)
                 if not args.no_open:
                     webbrowser.open(url)

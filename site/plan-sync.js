@@ -8,7 +8,42 @@ const PlanSync = (() => {
   const read=name=>JSON.parse(localStorage.getItem(name)||'null');
   const credentials=()=>read(account);
   const connected=()=>!!credentials();
-  const secret=()=>localStorage.getItem(token)||sessionStorage.getItem(token);
+  // Older builds could remember a sync code across launches. Require re-entry.
+  localStorage.removeItem(token);
+  const secret=()=>{
+    try {const s=JSON.parse(sessionStorage.getItem(token));return s?.url===credentials()?.url?s?.key:null;}
+    catch {return null;}
+  };
+  let header=null, vault=null, available=false, lastDiskHash='', changing=false;
+  const locked=()=>header&&!vault;
+  async function configure(){
+    if(!available||changing)return;
+    changing=true;
+    try{
+      const saved=header;
+      const next=await PlanVault.ask(saved?'解锁电脑备份':'启用电脑备份加密',!saved,
+        pass=>saved?PlanVault.unlock(pass,saved):PlanVault.create(pass));
+      if(!next)return;
+      if(!saved){
+        const raw=snapshot();
+        await post(await PlanVault.seal(next,raw));
+        lastDiskHash=await hash(raw);
+        header=next.header;
+      }
+      vault=next;if(saved)lastDiskHash='';open();
+    }catch{disk='设置失败，请检查启动器并刷新';}
+    finally{changing=false;status();void archive();}
+  }
+  async function post(body){
+    const res=await fetch('/api/desktop',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json','X-Plan-Desktop':id},body});
+    if(!res.ok || !(await res.json()).saved)throw Error();
+  }
+  async function beforeReplace(other){
+    const key=vault||other;
+    if(key)PlanVault.download(await PlanVault.seal(key,snapshot()));
+    else if(locked())throw Error('请先解锁电脑备份');
+    else Stats.exportJSON();
+  }
   const snapshot=()=>JSON.stringify(PublicBackup.capture());
   const hash=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),v=>v.toString(16).padStart(2,'0')).join('');
   function empty(raw) {
@@ -19,7 +54,7 @@ const PlanSync = (() => {
   }
   function status() {
     const line=[disk,cloud].filter(Boolean).join(' · ');
-    updateSyncStatus(line,issue || disk.includes('失败')?'error':'info');
+    updateSyncStatus(line,issue || disk.includes('失败')||locked()?'error':'info');
     el('backupLink').textContent=conflict?'处理冲突':issue?'检查同步':connected()?'同步':'备份';
     if(el('backupState')) el('backupState').textContent=line;
     if(el('versions')) {
@@ -29,16 +64,21 @@ const PlanSync = (() => {
     if(el('versionText') && conflict) el('versionText').textContent='两端内容不同，已暂停自动覆盖。云端版本 '+conflict.revision+'。请先导出两份文件再决定保留哪一份。';
   }
   async function archive() {
-    if(!local)return;
+    if(!local||changing)return;
+    if(locked()){disk='电脑备份已锁定，请解锁';status();return;}
     if(archiving){again=true;return;}
     archiving=true;
     try {
       const raw=snapshot();
-      if(empty(raw)){disk='电脑备份已就绪';return;}
-      const res=await fetch('/api/desktop',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json','X-Plan-Desktop':id},body:raw});
-      if(!res.ok || !(await res.json()).saved)throw Error();
-      disk='已备份到电脑';
-    } catch {disk='电脑备份失败，请下载 JSON';}
+      if(empty(raw)){disk=header?'电脑备份加密已开启':'电脑备份已就绪';return;}
+      const key=vault;
+      const fingerprint=key?await hash(raw):'';
+      if(!key||fingerprint!==lastDiskHash){
+        await post(key?await PlanVault.seal(key,raw):raw);
+        lastDiskHash=fingerprint;
+      }
+      disk=key?'已加密备份到电脑':'已备份到电脑';
+    } catch {disk='电脑备份失败，请检查启动器或下载加密备份';}
     finally {
       archiving=false; status();
       if(again){again=false;void archive();}
@@ -129,7 +169,7 @@ const PlanSync = (() => {
            (prior && prior.digest===digest && data.revision>prior.revision)))) {
         if(editing()){cloud='请先完成当前编辑，再点立即同步';return;}
         if(!data.backup){mismatch(data);return;}
-        if(mode==='pull')Stats.exportJSON();
+        if(mode==='pull'){await beforeReplace();if(!check()||snapshot()!==raw)return;}
         adopt(data,other);return;
       }
       if(mode!=='push' && (prior ? (data.revision!==prior.revision || (data.revision && other!==prior.digest)) : data.revision!==0)) {
@@ -177,7 +217,7 @@ const PlanSync = (() => {
     if(credentials()?.url!==url.origin)disconnect();
     generation++;
     localStorage.removeItem(token);sessionStorage.removeItem(token);
-    (form.elements.remember.checked?localStorage:sessionStorage).setItem(token,key);
+    sessionStorage.setItem(token,JSON.stringify({url:url.origin,key}));
     localStorage.setItem(account,JSON.stringify({url:url.origin}));
     form.reset();open();flush();
   }
@@ -210,15 +250,21 @@ const PlanSync = (() => {
     box.innerHTML=`<div class="entry-top"><span>综合计划 / 数据</span><button onclick="this.closest('dialog').close()" aria-label="关闭">×</button></div>
       <h2 id="backup-title">同步与备份</h2>
       <p id="backupState" role="status"></p>
-      <div class="entry-info">${local?'电脑会保留最近 30 份不同的 JSON 快照。手机记录同步到这里后也会备份。':'本页保存在当前浏览器。用电脑启动器打开本地页，连接同一云端后可自动备份到电脑。'}
-      <button class="text-action" onclick="Stats.exportJSON()">下载本机 JSON</button></div>
+      <div class="entry-info">${local?'电脑保留最近 30 份备份。手机数据同步到这里后也会备份。':'本页保存在当前浏览器。用电脑启动器打开本地页，连接同一云端后可自动备份到电脑。'}
+      <div class="entry-actions"><button class="primary" onclick="PlanVault.save()">下载加密备份</button>
+      <button onclick="Stats.exportJSON()">下载明文 JSON</button>
+      <button onclick="this.nextElementSibling.click()">恢复备份</button>
+      <input type="file" accept=".json" hidden onchange="Stats.importData(event)"></div>
+      ${available?`<p>${header?(vault?'电脑自动备份已加密。':'电脑自动备份暂停，解锁后恢复。'):'电脑自动备份为明文。开启加密后每次重新打开需解锁，旧文件保留。'}</p>
+      ${!vault?'<button class="text-action" onclick="PlanSync.configure()">'+(header?'解锁电脑备份':'启用电脑备份加密')+'</button>':''}`:''}
+      <p>备份密码仅保护加密文件。浏览器中的记录和单独下载的明文文件仍可直接读取。</p></div>
       <h3>Cloudflare 云同步</h3>
       ${cfg && secret()?`<p id="cloudHost"></p><div class="entry-actions"><button onclick="PlanSync.flush()">立即同步</button><button onclick="PlanSync.disconnect();PlanSync.open()">断开并忘记访问码</button></div>`:`
       <p>请让安装助手帮你开启手机同步。<a href="./guide.pdf#page=10" target="_blank" rel="noopener">查看手册 ↗</a></p>
       <form onsubmit="PlanSync.connect(event)">
       <label>自己的云端网址<input name="host" type="url" placeholder="https://项目名.子域名.workers.dev" required></label>
       <label>同步访问码<input name="pass" type="password" autocomplete="off" placeholder="部署时由你设置" required minlength="32" maxlength="128" pattern="[a-zA-Z0-9_\\-]{32,128}"></label>
-      <label class="agree"><input name="remember" type="checkbox">在这台私人设备上记住访问码（浏览器本地存储）</label>
+      <p>访问码只保留在当前标签页的会话中。重新打开时可能需要再次输入。</p>
       <small id="formWarning" role="alert"></small>
       <button class="primary">同意并开启自动同步</button></form>`}
       <div class="entry-actions"><button id="assistantLink" onclick="PlanSync.assistant()">AI 计划助手 →</button></div>
@@ -234,9 +280,16 @@ const PlanSync = (() => {
     if(!desktop)return;
     try {
       const res=await fetch('/api/desktop',{cache:'no-store',redirect:'error'});
-      local=res.ok && (await res.json()).app===id;
+      if(!res.ok)throw Error();
+      const data=await res.json();
+      local=data.app===id;
+      available=local&&!!data.supportsEncryption;
+      if(header&&!data.vault)throw Error();
+      if(data.vault && JSON.stringify(data.vault)!==JSON.stringify(header)){
+        header=data.vault; vault=null;lastDiskHash='';
+      }
       if(local)void archive();
-    }catch{if(local){disk='电脑备份失败，请检查启动器';status();}}
+    }catch{local=available=false;disk='电脑备份失败，请检查启动器';status();}
   }
   function init(){
     ready=true;status();void probe();void sync();
@@ -248,5 +301,5 @@ const PlanSync = (() => {
     addEventListener('storage',e=>{if([account,token].includes(e.key)){generation++;conflict=null;cloud='';status();}});
     setInterval(()=>{if(!document.hidden){if(!local || disk.includes('失败'))void probe();void sync();}},60000);
   }
-  return {init,changed,flush,open,assistant,resolve,connect,disconnect,connected};
+  return {configure,beforeReplace,plainDesktop:()=>local&&!header,init,changed,flush,open,assistant,resolve,connect,disconnect,connected};
 })();

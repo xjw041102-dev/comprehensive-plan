@@ -10,3 +10,6 @@ private-data/
 .wrangler/
 cloud/local*.json*
 .dev.vars*
+*.key
+*.key.*
+ComprehensivePlan/

@@ -1,5 +1,6 @@
 """Run in a user's own terminal. Do not capture credentials from browser profiles."""
 import getpass
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -47,8 +48,36 @@ def main():
     key=getpass.getpass('粘贴访问码（不显示）：')
     if not re.fullmatch('[A-Za-z0-9_-]{32,128}',key) or key!=getpass.getpass('再次输入：'):
         sys.exit('格式错误或两次不同，未发布。请重新运行。')
+    current=json.loads(CONFIG.read_text('utf-8'))
+    limits=current.setdefault('ratelimits',[])
+    if not any(x['name']=='LIMITER' for x in limits):
+        limits.extend(json.loads((ROOT/'wrangler.json').read_text('utf-8'))['ratelimits'])
+        CONFIG.write_text(json.dumps(current,indent=2),encoding='utf-8')
     run('d1','execute','DB','--remote','--file=schema.sql','--yes','-c',CONFIG.name)
     run('deploy','-c',CONFIG.name)
+    result=subprocess.run(CLI+['secret','list','--format','json','-c',CONFIG.name],
+                          check=True,capture_output=True,text=True,cwd=ROOT)
+    names={item['name'] for item in json.loads(result.stdout)}
+    if 'PLAN_STORAGE_KEY' not in names:
+        folder=Path.home() / 'ComprehensivePlan' / 'keys'
+        folder.mkdir(mode=0o700,exist_ok=True,parents=True)
+        path=folder / (name+'.key')
+        known=subprocess.run(CLI+['d1','execute','DB','--remote','--json','--command',
+                'SELECT fingerprint FROM plan_vault WHERE id=1','-c',CONFIG.name],
+                check=True,capture_output=True,text=True,cwd=ROOT)
+        records=json.loads(known.stdout)[0]['results']
+        if not path.exists():
+            if records:
+                sys.exit('云端已有加密数据，请先恢复原来的存储密钥。')
+            with os.fdopen(os.open(path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600),'w') as out:
+                out.write(secrets.token_hex(32))
+        storage=path.read_text().strip()
+        if not re.fullmatch('[0-9a-f]{64}',storage):
+            sys.exit('请检查原存储密钥文件。')
+        if records and records[0]['fingerprint']!=hashlib.sha256(bytes.fromhex(storage)).hexdigest():
+            sys.exit('密钥文件与云端数据不匹配，未更改云端密钥。')
+        run('secret','put','PLAN_STORAGE_KEY','-c',CONFIG.name,secret=storage+'\n')
+        print('请把这个密钥文件另存到安全位置，勿分享：',path)
     run('secret','put','PLAN_SYNC_KEY','-c',CONFIG.name,secret=key+'\n')
     print('请使用部署结果中的 https://…workers.dev 网址。电脑继续使用本地启动器。')
 

@@ -10,13 +10,19 @@ const meta=async db=>(await db.prepare('SELECT revision,updated FROM plan_snapsh
 const receipt=row=>row?.receipt?JSON.parse(row.receipt):null;
 const state=(row,revision)=>live(row)?{id:row.pending_id,state:JSON.parse(row.pending).revision===revision?'pending':'stale',until:row.pending_until}:null;
 
-export async function assistant({req,path,db,reply,owner,auth,compressed,unpack}){
+export async function assistant({req,path,db,reply,owner,auth,compressed,unpack,box,initialize}){
   const manage=path==='/api/assistant/manage',mcp=path==='/mcp';
   try{
     if(manage)check(owner,'需要在综合计划内重新连接云端',401);
     else check(/^Bearer cpa_[0-9a-f]{64}$/.test(auth)&&!owner,'需助手专用码',401);
-    const row=await db.prepare('SELECT * FROM plan_assistant WHERE id=1').first();
+    let row=await db.prepare('SELECT * FROM plan_assistant WHERE id=1').first();
     if(!manage)check(active(row)&&row.token_hash===await hash(auth.slice(7)),'请检查助手码、权限和有效期',401);
+    await initialize(db,box);
+    if(row?.pending){
+      row=await db.prepare('SELECT * FROM plan_assistant WHERE id=1').first();
+      if(!manage)check(active(row)&&row.token_hash===await hash(auth.slice(7)),'请重新连接助手',401);
+      if(row?.pending)row.pending=await box.readDraft(row.pending,row.pending_id);
+    }
     if(req.method!=='POST')return new Response(null,{status:405,headers:{Allow:'POST','Cache-Control':'no-store'}});
     check(req.headers.get('Content-Type')?.split(';')[0].trim()==='application/json','仅接受 JSON',415);
     check(Number(req.headers.get('Content-Length'))<=32768,'请求过大',413);
@@ -28,7 +34,7 @@ export async function assistant({req,path,db,reply,owner,auth,compressed,unpack}
     check(object(body));
     const load=async()=>{
       const r=await db.prepare('SELECT revision,body,updated FROM plan_snapshot WHERE id=1').first();
-      return r?{revision:r.revision,updated:r.updated,backup:await unpack(new Uint8Array(r.body))}:{revision:0,backup:emptyPlan()};
+      return r?{revision:r.revision,updated:r.updated,backup:await unpack(r.body,r.revision)}:{revision:0,backup:emptyPlan()};
     };
     if(manage){
       if(body.action==='enable'){
@@ -62,7 +68,7 @@ export async function assistant({req,path,db,reply,owner,auth,compressed,unpack}
       check(draft.revision===snapshot.revision&&body.revision===snapshot.revision,'版本有变，请放弃旧草案后重新读取',409);
       const preview=prepare(snapshot.backup.data,draft.changes);
       check(JSON.stringify(preview)===JSON.stringify(draft.preview),'预览有变，请重新生成',409);
-      const raw=enc.encode(JSON.stringify(snapshot.backup)),blob=await compressed(raw);
+      const raw=enc.encode(JSON.stringify(snapshot.backup)),blob=await compressed(raw,snapshot.revision+1);
       check(raw.byteLength<8388500&&blob.byteLength<=1900000,'容量不足，请先备份',413);
       const rev=snapshot.revision;
       const guard="EXISTS(SELECT 1 FROM plan_assistant WHERE id=1 AND pending_id=? AND scope='draft' AND pending_until>? AND expires>?)";
@@ -99,7 +105,7 @@ export async function assistant({req,path,db,reply,owner,auth,compressed,unpack}
       const saved=await db.prepare(`UPDATE plan_assistant SET pending_id=?, pending=?, pending_until=?
         WHERE id=1 AND token_hash=? AND scope='draft' AND expires>? AND (pending_id IS NULL OR pending_until<=?)
         AND COALESCE((SELECT revision FROM plan_snapshot WHERE id=1),0)=?`)
-        .bind(id,JSON.stringify({revision,changes:args.changes,preview}),until,row.token_hash,now,now,revision).run();
+        .bind(id,await box.protectDraft(JSON.stringify({revision,changes:args.changes,preview}),id),until,row.token_hash,now,now,revision).run();
       check(saved.meta.changes===1,'版本、草案或授权已变化，请刷新',409);
       return {id,state:'pending',until,preview,next:'请本人到综合计划 → 同步 → AI 计划助手核对并确认；当前未写入计划。'};
     };

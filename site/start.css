@@ -26,7 +26,7 @@ body:has(.entry-sheet[open]){overflow:hidden}
 .entry-sheet .primary{color:white;background:#117b63;padding:11px 18px}
 .entry-sheet .primary:hover{background:#0a644c}
 .entry-sheet form label{display:block;font-size:14px;font-weight:560;margin:12px 0}
-.entry-sheet input:not([type=checkbox]){display:block;width:100%;margin-top:6px;min-height:42px}
+.entry-sheet input:not([type=checkbox]):not([hidden]){display:block;width:100%;margin-top:6px;min-height:42px}
 .entry-sheet label.agree{font-size:13px;font-weight:400;display:flex;gap:8px;align-items:center}
 .entry-sheet input[type=checkbox]{width:18px;height:18px;accent-color:#12795f;flex-shrink:0}
 .entry-sheet .entry-info{padding:14px 16px;background:#f0f7f4;border-radius:14px;margin:12px 0;line-height:1.7;font-size:14px}
@@ -50,7 +50,10 @@ body:has(.entry-sheet[open]){overflow:hidden}
  .entry-sheet form input{font-size:16px}
 }
 #assistantBody .ai-gap{margin-top:14px}
-#assistantBody .entry-actions{flex-wrap:wrap}
+#assistantBody .entry-actions,#backupSheet .entry-actions{flex-wrap:wrap}
+#backupSheet input[hidden]{display:none!important}
+#backupSheet .entry-info .entry-actions{margin:0 0 10px}
+#backupSheet form .primary{margin-top:8px}
 #assistantBody .ai-field{display:block;margin:14px 0 6px;font-weight:600;font-size:14px}
 #assistantBody .ai-field input{font-size:15px;min-width:0;box-sizing:border-box}
 #assistantBody .ai-review{background:#f3f7fa;border-radius:15px;margin:12px 0;padding:0 15px}

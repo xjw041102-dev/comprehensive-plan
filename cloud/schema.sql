@@ -16,3 +16,8 @@ CREATE TABLE IF NOT EXISTS plan_assistant (
   pending_until INTEGER,
   receipt TEXT
 );
+
+CREATE TABLE IF NOT EXISTS plan_vault (
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  fingerprint TEXT NOT NULL
+);

@@ -830,6 +830,7 @@ html,body{background:#f0f5f4}
 <script src="./browser-storage.js?v=20261110-1"></script>
 <script src="./own-server.js"></script>
 <script src="./assistant.js"></script>
+<script src="./backup-crypto.js"></script>
 <script src="./plan-sync.js"></script>
 <script src="./welcome.js"></script>
 <script src="./plan-core.js"></script>
@@ -2233,18 +2234,22 @@ const Stats={
     event.target.value = '';
     if (!file) return;
     try {
-      const backup = JSON.parse(await file.text());
+      if(file.size>12*1024*1024)throw Error('备份文件超过 12 MB');
+      const decoded=await PlanVault.open(JSON.parse(await file.text()));
+      if(!decoded)return;
+      const {backup,vault}=decoded;
       PublicBackup.validate(backup);
-      if (!confirm('用这份备份替换公开版的本地记录？恢复将断开 Cloudflare 自动同步。')) return;
-      Stats.exportJSON();
+      const warning=vault&&PlanSync.plainDesktop()?'当前电脑自动备份为明文。如需加密，请先取消并在「备份」里开启。\n':'';
+      if (!confirm(warning+'用这份备份替换公开版的本地记录？恢复将断开 Cloudflare 自动同步。')) return;
+      await PlanSync.beforeReplace(vault);
       PlanSync.disconnect();
       PublicBackup.restore(backup);
       location.reload();
     } catch (error) { showToast(error.message || '无法恢复这份备份','error'); }
   },
 
-  resetData(){
-    Stats.exportJSON();
+  async resetData(){
+    try{await PlanSync.beforeReplace();}catch{showToast('请先解锁电脑备份','warning');return;}
     const choice=prompt('此操作将清除数据（已自动备份）。\n\n1-仅清空日记录\n2-清空全部\n\n输入其他取消');
     if(choice==='1'){PlanSync.disconnect();localStorage.removeItem('cp_public_daily_records');showToast('日记录已清除','success');Stats.render();}
     else if(choice==='2'){const t=prompt('请输入"确认重置"：');if(t==='确认重置'){PlanSync.disconnect();for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k.startsWith('cp_public_'))localStorage.removeItem(k);}showToast('所有数据已清除','success');location.reload();}}
