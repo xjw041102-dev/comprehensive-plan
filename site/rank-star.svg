@@ -1,0 +1,17 @@
+<svg viewBox="0 0 220 160" xmlns="http://www.w3.org/2000/svg">
+ <defs>
+  <linearGradient id="beam" x2="1" y2="1"><stop stop-color="#ffffe2"/><stop offset=".4" stop-color="#a8fcff"/><stop offset=".68" stop-color="#5cdbef"/><stop offset="1" stop-color="#8e88e4"/></linearGradient>
+  <linearGradient id="shard" x2="0" y2="1"><stop stop-color="#4f83c4"/><stop offset="1" stop-color="#5af6c2"/></linearGradient>
+  <linearGradient id="arc"><stop stop-color="#ffc478"/><stop offset=".44" stop-color="#ffffeb"/><stop offset=".8" stop-color="#5ffdd4"/><stop offset="1" stop-color="#bbb2ff"/></linearGradient>
+  <path id="spark" d="M0-10Q1-1 7 0Q1 1 0 10Q-1 1-7 0Q-1-1 0-10" fill="#fffad2"/>
+ </defs>
+ <g transform="rotate(-20 110 80)" stroke="url(#arc)" fill="none">
+  <ellipse cx="110" cy="80" rx="98" ry="28" opacity=".6"/><circle cx="110" cy="80" r="59" stroke-dasharray="40 5 2 5" opacity=".6"/><circle cx="110" cy="80" r="70" opacity=".25"/>
+ </g>
+ <path d="M110 8L125 51L153 37L139 66L183 80L139 94L153 123L125 109L110 152L95 109L67 123L81 94L37 80L81 66L67 37L95 51Z" fill="url(#shard)"/>
+ <path d="M110 8L130 60L183 80L130 100L110 152L90 100L37 80L90 60Z" fill="url(#beam)" stroke="#cffff2"/>
+ <path d="M110 8V80L90 60M37 80H110L90 100M110 80H183L130 60M110 80V152L130 100" fill="url(#shard)"/>
+ <path d="M110 47L118 72L143 80L118 88L110 113L102 88L77 80L102 72Z" fill="#ffffed"/>
+ <path d="M18 115C36 148 204 73 202 46" fill="none" stroke="url(#arc)" stroke-width="2"/>
+ <use href="#spark" x="38" y="50"/><use href="#spark" x="176" y="23"/><use href="#spark" x="183" y="104"/><use href="#spark" x="58" y="133"/>
+</svg>

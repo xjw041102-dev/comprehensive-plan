@@ -1,0 +1,28 @@
+<svg viewBox="0 0 220 160" xmlns="http://www.w3.org/2000/svg">
+ <defs>
+  <linearGradient id="metal" x2=".3" y2="1">
+   <stop stop-color="#fffcdc"/><stop offset=".35" stop-color="#ffe191"/><stop offset=".72" stop-color="#e89932"/><stop offset="1" stop-color="#ffe599"/>
+  </linearGradient>
+  <linearGradient id="edge">
+   <stop stop-color="#ac6a18"/><stop offset=".24" stop-color="#ffe796"/><stop offset=".45" stop-color="#fffad8"/><stop offset=".73" stop-color="#ffcb59"/><stop offset=".91" stop-color="#e39833"/><stop offset="1" stop-color="#fff3b7"/>
+  </linearGradient>
+  <linearGradient id="gem" x2="0" y2="1"><stop stop-color="#83ffdc"/><stop offset="1" stop-color="#007366"/></linearGradient>
+  <path id="spark" d="M0-9Q1-1 7 0Q1 1 0 9Q-1 1-7 0Q-1-1 0-9" fill="#fffad2"/>
+  <g id="leaves" fill="url(#metal)">
+   <path d="M91 141Q23 130 26 66Q28 124 91 141"/>
+   <path d="M28 86Q17 74 27 55Q35 71 28 86M32 102Q17 97 15 78Q29 87 32 102M41 116Q24 115 18 98Q33 103 41 116M54 128Q37 132 27 116Q40 117 54 128M71 137Q55 147 41 131Q56 129 71 137M90 142Q77 155 60 142Q73 137 90 142"/>
+   <path d="M31 99Q26 86 38 75Q41 89 31 99M40 114Q32 102 43 91Q48 105 40 114M54 127Q42 118 48 104Q57 113 54 127M70 136Q57 131 58 116Q70 121 70 136M86 141Q73 138 72 126Q83 129 86 141"/>
+  </g>
+ </defs>
+ <use href="#leaves"/><use href="#leaves" transform="translate(220 0) scale(-1 1)"/>
+ <path d="M66 94L60 42L97 73L110 27L125 73L160 42L154 94" fill="#bf761d"/>
+ <path d="M52 56L86 77L110 32L134 77L168 56L154 106Q110 94 66 106Z" fill="url(#metal)" stroke="#fff3ab" stroke-width="1.5"/>
+ <path d="M52 56L78 99L86 77M168 56L142 99L134 77M110 32L86 77L110 96L134 77Z" fill="#fff8bc" opacity=".85"/>
+ <path d="M110 32V96L134 77Z" fill="#efa63c"/>
+ <path d="M110 57L122 75L110 90L98 75Z" fill="url(#gem)" stroke="#fffacd" stroke-width="2"/>
+ <path d="M110 59V75H100Z" fill="#d9fff7"/><path d="M110 75V88L120 75Z" fill="#005448"/>
+ <path d="M66 106Q110 94 154 106L153 116Q110 106 67 116Z" fill="url(#edge)" stroke="#ffe49a" stroke-width="1.8"/>
+ <path d="M68 109Q110 98 152 109" stroke="#96581b" stroke-width="2" fill="none"/>
+ <g fill="url(#metal)" stroke="#fff3b9"><circle cx="51" cy="54" r="5"/><circle cx="169" cy="54" r="5"/><circle cx="110" cy="29" r="6"/></g>
+ <use href="#spark" x="77" y="25"/><use href="#spark" x="150" y="15"/><use href="#spark" x="193" y="42"/><use href="#spark" x="110" y="140"/><use href="#spark" x="37" y="29"/>
+</svg>

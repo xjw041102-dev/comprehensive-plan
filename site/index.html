@@ -761,6 +761,9 @@ html,body{background:#f0f5f4}
 </style>
 <link rel="stylesheet" href="./parallel.css">
 <style>.chart-wrap canvas{max-width:100%;display:block}</style>
+<link rel="stylesheet" href="./score-awards.css">
+<link rel="stylesheet" href="./finish.css">
+<link rel="stylesheet" href="./reports.css">
 </head>
 <body>
 
@@ -805,15 +808,16 @@ html,body{background:#f0f5f4}
   <button type="button" class="tab-item" data-tab="review" onclick="switchTab('review')">
     <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-9M8 16l1-4L18 3l3 3-9 9-4 1Z"/></svg></span>回顾
   </button>
+  <button type="button" class="tab-item" data-tab="specialty" onclick="switchTab('specialty')">
+    <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 8 8 8M3 8l5-5M16 21l5-5M5 10l5-5M14 19l5-5M6 11l5-5M13 18l5-5"/></svg></span>专项
+  </button>
   <button type="button" class="tab-item" data-tab="stats" onclick="switchTab('stats')">
     <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V4M4 20h17M9 16v-5M14 16V6M19 16V9"/></svg></span>统计
   </button>
   <button type="button" class="tab-item" data-tab="planning" onclick="switchTab('planning')">
     <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg></span>规划
   </button>
-  <button type="button" class="tab-item" data-tab="specialty" onclick="switchTab('specialty')">
-    <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 8 8 8M3 8l5-5M16 21l5-5M5 10l5-5M14 19l5-5M6 11l5-5M13 18l5-5"/></svg></span>运动记录
-  </button>
+
 </nav>
 
 
@@ -821,6 +825,9 @@ html,body{background:#f0f5f4}
 <script src="./browser-storage.js?v=20261110-1"></script>
 <script src="./own-server.js"></script>
 <script src="./local-settings.js"></script>
+<script src="./score-ranks.js"></script>
+<script src="./reports.js"></script>
+<script src="./workout.js"></script>
 <script src="./plan-load.js"></script>
 <script src="./weekly-actions.js"></script>
 <script src="./task-time.js"></script>
@@ -1077,8 +1084,7 @@ const Score = {
   },
 
   /* 计算单日综合分（供统计日历使用） */
-  calcDailyScore(dateStr) {
-    const rec = STORE.getDaily(dateStr);
+  calcDailyScore(dateStr, rec = STORE.getDaily(dateStr)) {
     const special = {applies:false};
     if (!rec && !special.applies) return { hasRecord: false, dailyScore: null };
     const safeRec = rec || {tasks:[],review:{}};
@@ -1087,11 +1093,11 @@ const Score = {
     const tasks = safeRec.tasks || [];
     const done = tasks.filter(t => t.completed).length;
     const total = tasks.length;
-    const hasReviewData = rv.sleepHours !== undefined || rv.sleepTime !== undefined || rv.focus !== undefined || rv.phoneRule !== undefined || rv.screenTime !== undefined || Object.values(dims).some(v => v) || !!rv.workout;
+    const hasReviewData = rv.sleepHours !== undefined || rv.sleepTime !== undefined || rv.focus !== undefined || rv.phoneRule !== undefined || rv.screenTime !== undefined || Object.values(dims).some(v => v) || MusclePlan.summary(rv).recorded;
 
     if (total === 0 && !hasReviewData && !special.applies) return { hasRecord: false, dailyScore: null };
 
-    // AF: Task score (60% of AE)
+    // Task completion relative to the configured threshold.
     const V = total > 0 ? done / total : 0;
     const AF = V >= (Preferences.get().rate/100) ? 100 : V === 0 ? 0 : (V / (Preferences.get().rate/100)) * 100;
 
@@ -1119,24 +1125,43 @@ const Score = {
     const exercise=MusclePlan.summary(rv);
     const AJ_dailyV=exercise.score;
 
-    // AE = AF*60% + 锻炼10% + 生活习惯20% + 电子产品10%
+    // Weights are configured in preferences.
     const rawScore = Preferences.weighted(AF,AJ_dailyV,AH_daily,AG_daily);
-    const baseScore = Math.round(rawScore);
-    const dailyScore = Math.max(0, Math.min(100, baseScore));
+    const baseScore = Math.round((rawScore-exercise.bonus)*100)/100;
+    const dailyScore = Math.max(0, Math.min(100, Math.round(rawScore*100)/100));
 
-    return { hasRecord: true, dailyScore, baseScore, specialtyScore:special.applies?special.score:null, specialtyAdjustment:special.applies?special.adjustment:0, taskScore: Math.round(AF), electronicsScore: Math.round(AG_daily), sleepScore: AH_daily, focusScore: focusScoreD, exerciseScore: AJ_dailyV };
+    return { hasRecord: true, dailyScore, baseScore, specialtyScore:special.applies?special.score:null, specialtyAdjustment:special.applies?special.adjustment:0, taskScore: Math.round(AF), electronicsScore: Math.round(AG_daily), sleepScore: AH_daily, focusScore: focusScoreD, exercisePoints: exercise.points, exerciseBonus:exercise.bonus, exerciseScore: AJ_dailyV };
   },
 
-  /* ===== 周统计公式（V3：更新基准和锻炼逻辑） ===== */
+  // 用已显示的日综合分求均值，按百分之一分累加，避免小数舍入误差。
+  weekScores(yw, allDaily=STORE.getAllDaily()) {
+    const today=this.todayStr();
+    let sum=0, exerciseSum=0, count=0, elapsed=0;
+    const average=()=>count ? Math.round(sum/count)/100 : null;
+    const series=this.getWeekDays(yw).map(date=>{
+      const rec=allDaily[date];
+      const eligible=date<=today;
+      if(eligible) elapsed++;
+      const score=eligible && rec && !rec.financeOnly ? this.calcDailyScore(date,rec) : null;
+      const hasRecord=!!score?.hasRecord && Number.isFinite(score.dailyScore);
+      if(hasRecord){
+        sum+=Math.round(score.dailyScore*100);
+        exerciseSum+=score.exerciseScore;
+        count++;
+      }
+      return {date,label:date.slice(5),hasRecord,dailyScore:hasRecord?score.dailyScore:null,
+        runningAverage:eligible?average():null};
+    });
+    return {series,average:average(),count,elapsed,exerciseAverage:count?exerciseSum/count:0};
+  },
   calcWeeklyStats(yw) {
     const days=this.getWeekDays(yw);
     const allDaily=STORE.getAllDaily();
-    const records=days.map(d=>allDaily[d]||null);
+    const records=days.map(d=>d<=this.todayStr() ? allDaily[d]||null : null);
 
     // 收集原始数据
-    const Ds=[], Us=[], Rs=[], STs=[], Os=[], phoneVs=[], exCounts=[], hasSwims=[], hasSocials=[], exerciseScores=[];
+    const Ds=[], Us=[], Rs=[], STs=[], Os=[], phoneVs=[], exCounts=[], hasSwims=[], hasSocials=[];
     let incomeTotal=0, expenseTotal=0;
-    const exKeys=['ex_legs_front','ex_legs_back','ex_glutes','ex_swim','ex_pull','ex_push','ex_calves','ex_core','ex_abs'];
 
     for(const rec of records) {
       if(rec?.financeOnly){incomeTotal+=(rec.review?.incomeItems||[]).reduce((a,b)=>a+b,0);expenseTotal+=(rec.review?.expenseItems||[]).reduce((a,b)=>a+b,0);Ds.push(null);Us.push(null);Rs.push(null);STs.push(null);Os.push(null);phoneVs.push(null);exCounts.push(null);hasSwims.push(null);hasSocials.push(null);continue;}
@@ -1164,7 +1189,6 @@ const Score = {
       const exercise=MusclePlan.summary(rv);
       exCounts.push(exercise.count);
       hasSwims.push(exercise.hasSwim);
-      if(exercise.recorded)exerciseScores.push(exercise.score);
 
       // 社交：有新联系人
       hasSocials.push(rv.newClassmates&&rv.newClassmates.trim()?1:0);
@@ -1218,15 +1242,12 @@ const Score = {
     // AJ: 锻炼分（纯锻炼，游泳优先规则）
     const anySwim=hasSwims.some(v=>v===true);
     const avgEx=avg(exCounts);
-    const AJ=avg(exerciseScores);
-    // 周综合分: AF*60% + 锻炼10% + 生活习惯20% + 电子产品10%
-    const weeklyRaw=Preferences.weighted(AF,AJ,AH,AG);
-    const AE=Math.min(100, Math.round(weeklyRaw));
+    const {average:AE,count:scoredDays,elapsed:elapsedDays,exerciseAverage:AJ}=this.weekScores(yw,allDaily);
 
     // 周社交天数（信息展示用）
     const socialDays=hasSocials.reduce((a,b)=>a+b,0);
 
-    return {V,W,X:X_sleep,X_sleepT,Y,avgEx,avgPhone,anySwim,socialDays,AF,AG,AH,AJ,AE,incomeTotal,expenseTotal,dayCount:days.length,validDayCount:validDays};
+    return {V,W,X:X_sleep,X_sleepT,Y,avgEx,avgPhone,anySwim,socialDays,AF,AG,AH,AJ,AE,scoredDays,elapsedDays,incomeTotal,expenseTotal,dayCount:days.length,validDayCount:validDays};
   }
 };
 
@@ -1279,8 +1300,8 @@ function showToast(msg,type){
 const Tasks={
   _date:TaskTime.planDay(),
 
-  prevDay(){const d=new Date(this._date);d.setDate(d.getDate()-1);this._date=Score.dateStr(d);this.render();},
-  nextDay(){const d=new Date(this._date);d.setDate(d.getDate()+1);this._date=Score.dateStr(d);this.render();},
+  prevDay(){const d=new Date(this._date+'T12:00:00');d.setDate(d.getDate()-1);this._date=Score.dateStr(d);this.render();},
+  nextDay(){const d=new Date(this._date+'T12:00:00');d.setDate(d.getDate()+1);this._date=Score.dateStr(d);this.render();},
   goToday(){this._date=TaskTime.planDay();this.render();},
 
   _collectForm(){const rec=this._getOrCreate();const el=document.getElementById('taskNotes');if(el)rec.notes=el.value;STORE.setDaily(this._date,rec);},
@@ -1314,8 +1335,8 @@ const Tasks={
       html+=`<div class="task-date-banner">${this._date>TaskTime.planDay()?'正在查看未来计划':'正在查看历史日期'}，今天请点“回到今天”</div>`;
     }
 
-    // 完成率卡片
-    html+=`<div class="card pp-progress" id="${isToday?'todayTaskCard':''}">
+    html+=ScoreRanks.fullDay(this._date,rec);
+    html+=`<div class="card pp-progress ${total && done===total?'pr-ring':''}"  id="${isToday?'todayTaskCard':''}">
       <div class="pp-summary"><strong style="color:${rate>=70?'var(--success)':rate>=40?'var(--accent)':'var(--text-muted)'}">${rate}%</strong><span>已完成 ${done} / ${total} 项任务</span></div>
       <div class="progress-wrap"><div class="progress-bar" style="width:${rate}%"></div></div></div>`;
 
@@ -1483,7 +1504,7 @@ const Tasks={
     const label=this._weekLabel(yw);
     const isCurrentWeek=yw===Score.currentYW();
     let h='';
-    h+=`<div id="weeklyPlanCard" class="card" style="opacity:0.92"><div class="card-title">📅 周计划 <span style="font-weight:400;font-size:var(--fs-sm);color:var(--text-muted)">${label}</span>`;
+    h+=`<div id="weeklyPlanCard" class="card ${goals.length&&goals.every(g=>g.completed)?'pr-ring':''}" style="opacity:0.92"><div class="card-title">📅 周计划 <span style="font-weight:400;font-size:var(--fs-sm);color:var(--text-muted)">${label}</span>`;
     if(isCurrentWeek)h+=` <span style="font-size:var(--fs-xs);color:var(--primary);font-weight:600">当前周</span>`;
     h+=`</div>`;
     h+=`<div style="display:flex;gap:4px;margin-bottom:8px;position:relative;z-index:1">`;
@@ -1639,8 +1660,8 @@ const Review={
 
   _yesterdayStr(){return Score.dateStr(new Date(Date.now()-86400000));},
   openDefault(){this._date=this._yesterdayStr();this.render();},
-  prevDay(){const d=new Date(this._date);d.setDate(d.getDate()-1);this._date=Score.dateStr(d);this.render();},
-  nextDay(){const d=new Date(this._date);d.setDate(d.getDate()+1);this._date=Score.dateStr(d);this.render();},
+  prevDay(){const d=new Date(this._date+'T12:00:00');d.setDate(d.getDate()-1);this._date=Score.dateStr(d);this.render();},
+  nextDay(){const d=new Date(this._date+'T12:00:00');d.setDate(d.getDate()+1);this._date=Score.dateStr(d);this.render();},
   goToday(){this._date=Score.todayStr();this.render();},
   goYesterday(){this._date=this._yesterdayStr();this.render();},
 
@@ -1675,10 +1696,6 @@ const Review={
     const anyHabitFilled=sleepH!==null||sleepT!==null||focusV!==null||hasSkincare;
     const habitScore=anyHabitFilled?Math.round(sleepDurScore*0.40+sleepTimeScore*0.30+focusScore*0.20+skincareScore*0.10):null;
 
-    // 社交附加分（有则加分，无不扣分）
-    const newClassmates=rv.newClassmates||'';
-    const socialBonus=newClassmates.trim()?10:0;
-
     // 电子产品分：手机30% + 碎片70%
     const phoneV=rv.phoneRule!==undefined?rv.phoneRule:null;
     const screenV=rv.screenTime!==undefined?rv.screenTime:null;
@@ -1687,7 +1704,7 @@ const Review={
     const anyElecFilled=phoneV!==null||(screenV!==null&&screenV!==undefined);
     const elecScore=anyElecFilled?Math.round((phoneScore||0)*0.30+(screenScore||0)*0.70):null;
 
-    return {AJ_daily,habitScore,elecScore,sleepDurScore,sleepTimeScore,focusScore,skincareScore,socialBonus,phoneScore,screenScore};
+    return {AJ_daily,habitScore,elecScore,sleepDurScore,sleepTimeScore,focusScore,skincareScore,phoneScore,screenScore};
   },
 
   _scoreState(score){
@@ -1754,13 +1771,14 @@ const Review={
     html+=`<div class="review-date-banner">${dateHint}</div>`;
 
     // 运动录入集中到运动记录；历史分类保持原存储。
-    html+=`<div class="tm-note">运动记录已移至 <button class="tm-link" onclick="Specialty.openDate('${this._date}')">运动记录 →</button></div>`;
+    html+=`<div class="tm-note">运动打卡请前往 <button class="tm-link" onclick="Specialty.openDate('${this._date}')">专项 →</button></div>`;
 
     /* ====== 模块2: 生活习惯 ====== */
+    html+=`<div id="reviewDayAward" aria-live="polite">${ScoreRanks.fullDay(this._date,rec)}</div>`;
     const habitState=this._scoreState(ds.habitScore);
-    html+=`<div class="card score-${habitState}" id="card-habit">`;
+    html+=`<div class="card award-panel score-${habitState}" id="card-habit">`;
     html+=`<div class="section-score-row"><span class="section-score-badge ${habitState}">${ds.habitScore!==null?ds.habitScore+'分':'未记录'}</span></div>`;
-    html+=`<div class="card-title">🌿 生活习惯${ds.socialBonus>0?` <span style="font-size:var(--fs-xs);color:var(--success);font-weight:600">+${ds.socialBonus}社交附加</span>`:''}</div><div class="review-section">`;
+    html+=`<div class="card-title">🌿 生活习惯</div><div class="review-section">`;
 
     html+=`<h4 style="font-size:var(--fs-xs);font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:2px">😴 睡眠（时长参考：${Preferences.get().sleep} 小时）</h4>`;
     html+=`<div class="habit-row"><span class="rv-label">睡眠时长（小时）</span><span class="rv-input"><div class="stepper"><button onclick="Review.adjustNumberField('sleepHours',0,0.5,-1,0)">−</button><input type="number" id="rv_sleepHours" value="${rv.sleepHours!==undefined?rv.sleepHours:''}" step="0.5" min="0" placeholder="起始 0h" style="width:72px;text-align:center;border-radius:var(--radius-full);font-weight:600" oninput="Review._updateCardColors()"><button onclick="Review.adjustNumberField('sleepHours',0,0.5,1,0)">+</button></div></span></div>`;
@@ -1783,14 +1801,14 @@ const Review={
     html+=`<h4 style="font-size:var(--fs-xs);font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin:8px 0 2px">🧴 护肤</h4>`;
     html+=`<div class="habit-row"><span class="rv-label">完成护肤</span><span class="rv-input"><div class="toggle ${dims.skincare?'on':''}" id="rv_skincare" onclick="Review._toggleDim(this);Review._updateCardColors()"></div></span></div>`;
 
-    html+=`<h4 style="font-size:var(--fs-xs);font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin:8px 0 2px">👥 新联系人（有则附加分+10，无不扣分）</h4>`;
+    html+=`<h4 style="font-size:var(--fs-xs);font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.06em;margin:8px 0 2px">👥 新联系人</h4>`;
     html+=`<div class="habit-row"><span class="rv-label">新联系人</span><span class="rv-input"><input type="text" id="rv_newClassmates" value="${escapeHtml(rv.newClassmates||'')}" placeholder="填写姓名，多个逗号分隔" style="width:180px;text-align:left;border-radius:var(--radius-full);font-size:var(--fs-sm)" oninput="Review._updateCardColors()"></span></div>`;
-    html+=`<div style="font-size:var(--fs-xs);color:var(--text-muted);margin-top:4px;position:relative;z-index:1">评分权重：睡眠时长40% · 入睡时间30% · 定力20% · 护肤10%（社交为附加分，不占基础权重）</div>`;
+    html+=`<div style="font-size:var(--fs-xs);color:var(--text-muted);margin-top:4px;position:relative;z-index:1">评分权重：睡眠时长40% · 入睡时间30% · 定力20% · 护肤10%</div>`;
     html+=`</div></div>`;
 
     /* ====== 模块3: 电子产品使用习惯 ====== */
     const elecState=this._scoreState(ds.elecScore);
-    html+=`<div class="card score-${elecState}" id="card-electronics">`;
+    html+=`<div class="card award-panel score-${elecState}" id="card-electronics">`;
     html+=`<div class="section-score-row"><span class="section-score-badge ${elecState}">${ds.elecScore!==null?ds.elecScore+'分':'未记录'}</span></div>`;
     html+=`<div class="card-title">📱 电子产品使用习惯</div><div class="review-section">`;
     html+=`<div class="habit-row"><span class="rv-label">手机禁用等级</span><span class="rv-input"><div class="segmented" id="seg-phone">
@@ -1800,7 +1818,7 @@ const Review={
     </div></span></div>`;
     html+=`<div style="font-size:var(--fs-xs);color:var(--text-muted);margin-left:4px">0=未禁用 · 1=部分禁用(50分) · 2=严格禁用(100分)</div>`;
     html+=`<div class="habit-row"><span class="rv-label">碎片信息时间（小时）</span><span class="rv-input"><input type="number" id="rv_screenTime" value="${rv.screenTime!==undefined?rv.screenTime:''}" step="0.5" placeholder="基准 ≤${Preferences.get().screen}h" style="width:96px;text-align:center;border-radius:var(--radius-full);font-weight:600" oninput="Review._updateCardColors()"></span></div>`;
-    html+=`<div style="font-size:var(--fs-xs);color:var(--text-muted);margin-top:4px;position:relative;z-index:1">评分权重：手机禁用30% · 碎片控制70% ｜ 基准：禁用≥1级(50分) · ≤${Preferences.get().screen}h→100分</div>`;
+    html+=`<div style="font-size:var(--fs-xs);color:var(--text-muted);margin-top:4px;position:relative;z-index:1">评分权重：手机禁用30% · 碎片控制70% ｜ 满分：禁用2级(50分) · ≤${Preferences.get().screen}h→100分</div>`;
     html+=`</div></div>`;
 
 
@@ -1813,6 +1831,7 @@ const Review={
     html+=`</div>`;
 
     document.getElementById('reviewContent').innerHTML=html;
+    ScoreRanks.markParts(ds);
     setTimeout(()=>{
       document.querySelectorAll('.chip-income input, .chip-expense input').forEach(inp=>{
         inp.addEventListener('input',function(){Review._chipInput(this);});
@@ -1906,6 +1925,9 @@ const Review={
     const rec=this._getOrCreate();
     const ds=this._calcDailyScores(rec);
 
+    ScoreRanks.markParts(ds);
+    const banner=document.getElementById('reviewDayAward');
+    if(banner)banner.innerHTML=ScoreRanks.fullDay(this._date,rec);
     const cards=[
       {id:'card-exercise',score:ds.AJ_daily},
       {id:'card-habit',score:ds.habitScore},
@@ -1926,17 +1948,6 @@ const Review={
       }
     }
 
-    // 更新生活习惯卡片的社交附加标记
-    const habitCard=document.getElementById('card-habit');
-    if(habitCard&&ds.socialBonus>0){
-      const title=habitCard.querySelector('.card-title');
-      if(title&&!title.querySelector('span')){
-        const span=document.createElement('span');
-        span.style.cssText='font-size:var(--fs-xs);color:var(--success);font-weight:600';
-        span.textContent='+'+ds.socialBonus+'社交附加';
-        title.appendChild(span);
-      }
-    }
   },
 
   save(){
@@ -1946,8 +1957,7 @@ const Review={
     STORE.setDaily(this._date,rec);
     const el=document.getElementById('reviewStatus');
     el.textContent='✅ 已保存';el.style.color='var(--success)';
-    const newClassmates=rv.newClassmates||'';
-    showToast(`回顾已保存${newClassmates?' · 新同学:'+newClassmates:''}`,'success');
+    showToast('回顾已保存','success');
   }
 };
 
@@ -1955,6 +1965,26 @@ const Review={
  * 7. 统计 Tab
  * ================================================================================= */
 const Stats={
+  openRankWeek(yw){
+    if(!this._rankReturn)this._rankReturn={week:this._calWeekYW,chart:this._scoreWeekYW};
+    this._scoreWeekYW=this._calWeekYW=yw;
+    this.render();
+    const view=document.getElementById('statsWeekView');
+    view?.focus({preventScroll:true});
+    view?.scrollIntoView({block:'start',behavior:'instant'});
+  },
+  leaveWeek(){
+    const back=this._rankReturn;
+    this._rankReturn=null;
+    this._calWeekYW=back?.week;
+    if(back)this._scoreWeekYW=back.chart;
+    this.render();
+    if(back){
+      const row=document.querySelector('#scoreBoard .pr-item[aria-pressed=true]');
+      row?.focus({preventScroll:true});
+      document.getElementById('scoreBoard')?.scrollIntoView({block:'start',behavior:'instant'});
+    }
+  },
   render(){
     const mount=document.getElementById('statsContent');
     if(!mount)return;
@@ -1984,16 +2014,21 @@ const Stats={
     let html='';
     html+=`<div class="encourage">${enc}</div>`;
 
+    const weekPerfect=ws.scoredDays===7 && ws.AE===100 && Score.weekScores(yw,allDaily).series.every(d=>d.dailyScore===100);
+    html+=ScoreRanks.fullDay(today,allDaily[today]);
     // 评分卡片
     html+=`<div class="score-row">
-      <div class="score-card ${ws.AE>=75?'good':ws.AE>=50?'warn':'bad'}">
-        <div class="num">${Math.round(ws.AE)}</div><div class="label">本周综合分</div>
+      <div class="score-card ${weekPerfect?'award-tile':ws.AE>=60?'pr-week-pass':''} ${ws.AE===null?'':ws.AE>=75?'good':ws.AE>=50?'warn':'bad'}">
+        <div class="num">${ws.AE??'—'}</div><div class="label">本周综合分 · 已计 ${ws.scoredDays}/${ws.elapsedDays} 天</div>
+        ${ScoreRanks.milestone({score:ws.AE,perfect:weekPerfect})}
       </div>
-      <div class="score-card ${todayRate!==null&&todayRate>=70?'good':todayRate!==null&&todayRate>=40?'warn':'bad'}">
+      <div class="score-card ${todayTotal&&todayDone===todayTotal?'award-tile':''} ${todayRate!==null&&todayRate>=70?'good':todayRate!==null&&todayRate>=40?'warn':'bad'}">
         <div class="num">${todayRate!==null?todayRate+'%':'-'}</div><div class="label">今日完成率</div>
       </div>
     </div>`;
 
+    html+=Reports.render(allDaily);
+    html+=ScoreRanks.render(allDaily);
     // 本周综合分复合图（柱形 + 折线）
     Stats._scoreWeekYW = Stats._scoreWeekYW || yw;
     html+=Stats._renderWeeklyComboChart(allDaily);
@@ -2023,16 +2058,16 @@ const Stats={
         <tbody><tr>
           <td>${ws.V.toFixed(2)}</td><td>${ws.W.toFixed(1)}</td><td>${ws.X.toFixed(1)}</td><td>${ws.X_sleepT!==null?ws.X_sleepT.toFixed(1):'-'}</td><td>${ws.Y}</td>
           <td>${Math.round(ws.AF)}</td><td>${Math.round(ws.AG)}</td><td>${Math.round(ws.AH)}</td><td>${Math.round(ws.AJ)}</td>
-          <td class="hl">${Math.round(ws.AE)}</td>
+          <td class="hl">${ws.AE??'—'}</td>
         </tr></tbody>
       </table></div>
       <div style="font-size:var(--fs-xs);color:var(--text-muted);margin-top:6px;line-height:1.6">
         <strong>AF</strong>=IF(V≥${Preferences.get().rate}%,100,V=0,0,(V/${Preferences.get().rate}%)*100) ｜
-        <strong>AG</strong>=手机30%+碎片70%（基准：禁用≥1级·碎片≤${Preferences.get().screen}h）<br>
+        <strong>AG</strong>=手机30%+碎片70%（满分：禁用2级·碎片≤${Preferences.get().screen}h）<br>
         <strong>AH</strong>=睡眠时长40%+入睡30%+定力20%+护肤10%（基准：≥${Preferences.get().sleep}h）<br>
-        <strong>AJ</strong>=已记录日的运动完成率均值<br>
-        <strong>AE</strong>= 各项得分按所设权重加总
-        ${ws.anySwim?'🏊 本周有游泳！':''} ${ws.socialDays>0?`👥 本周${ws.socialDays}天新联系人`:''}
+        <strong>AJ</strong>=有效日的运动得分均值<br>
+        <strong>AE</strong>= 有效日综合分均值（保留零分，跳过空白日和未来日期）
+        ${ws.anySwim?'🏊 本周已做有氧训练':''} ${ws.socialDays>0?`👥 本周${ws.socialDays}天新联系人`:''}
       </div>
     </div>`;
 
@@ -2049,7 +2084,9 @@ const Stats={
       <input type="file" id="importFile" accept=".json" style="display:none" onchange="Stats.importData(event)">
     </div>`;
 
+    ScoreRanks.remember();
     mount.innerHTML=html;
+    ScoreRanks.restore();
     } catch(err) {
       console.error('[Stats.render failed]', err);
       mount.innerHTML=`
@@ -2071,14 +2108,7 @@ const Stats={
 
   /* 获取某周每日综合分序列 */
   getWeekScoreSeries(yw){
-    const days=Score.getWeekDays(yw);
-    let runningTotal=0;
-    return days.map((date,i)=>{
-      const score=Score.calcDailyScore(date);
-      const value=score.hasRecord&&score.dailyScore!==null?score.dailyScore:0;
-      runningTotal+=value;
-      return {date,label:date.slice(5),hasRecord:score.hasRecord,dailyScore:value,runningAverage:Math.round(runningTotal/(i+1))};
-    });
+    return Score.weekScores(yw).series;
   },
 
   /* 本周综合分复合图 */
@@ -2087,7 +2117,7 @@ const Stats={
     const yw=Stats._scoreWeekYW||Score.currentYW();
     const days=Score.getWeekDays(yw);
     h+=`<div class="card"><div class="card-title" style="justify-content:space-between">
-      <span>📈 本周综合分趋势 (${yw})</span>
+      <span>📈 ${yw===Score.currentYW()?"本周":"该周"}综合分趋势 (${yw})</span>
       <span style="display:flex;gap:4px">
         <button class="btn btn-outline btn-sm" style="padding:4px 8px;min-height:28px" onclick="Stats._scoreWeekYW=Stats._shiftYW(Stats._scoreWeekYW,-1);Stats.render()">◀</button>
         <button class="btn btn-outline btn-sm" style="padding:4px 8px;min-height:28px" onclick="Stats._scoreWeekYW=Score.currentYW();Stats.render()">本周</button>
@@ -2191,7 +2221,7 @@ const Stats={
           taskPreviewHtml+=`<div style="font-size:7px;color:var(--text-faint);text-align:left">+${tasks.length-previewTasks.length}项</div>`;
         }
       }
-      h+=`<div onclick="Stats._showDayDetail('${ds}')" style="background:${bg};border:1.5px solid ${border};border-radius:6px;padding:3px 4px;cursor:pointer;min-height:42px;${isToday?'box-shadow:0 0 0 2px var(--primary);':''}">
+      h+=`<div class="${score.dailyScore===100?'award-day':''}" onclick="Stats._showDayDetail('${ds}')" style="background:${bg};border:1.5px solid ${border};border-radius:6px;padding:3px 4px;cursor:pointer;min-height:42px;${isToday?'box-shadow:0 0 0 2px var(--primary);':''}">
         <div style="display:flex;justify-content:space-between;align-items:center">
           <span style="font-size:var(--fs-xs);font-weight:700;color:var(--text-strong)">${d}</span>
           <span style="font-size:9px;font-weight:700;color:${score.dailyScore!==null?(score.dailyScore>=70?'var(--success)':score.dailyScore>=40?'var(--warning)':'var(--danger)'):'var(--text-muted)'}">${score.hasRecord&&score.dailyScore!==null?score.dailyScore+'分':''}</span>
@@ -2207,10 +2237,7 @@ const Stats={
     if(monthWeeks.length>0){
       h+=`<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">`;
       for(const yw of monthWeeks){
-        const days=Score.getWeekDays(yw);
-        let wTotal=0,wCount=0;
-        for(const dd of days){const s=Score.calcDailyScore(dd);wTotal+=s.hasRecord&&s.dailyScore!==null?s.dailyScore:0;wCount++;}
-        const wAvg=wCount>0?Math.round(wTotal/wCount):null;
+        const wAvg=Score.weekScores(yw,allDaily).average;
         const wp=STORE.getWeeklyPlan(yw);
         const goalCount=(wp.goals||[]).length;
         h+=`<div onclick="Stats._calWeekYW='${yw}';Stats.render()" style="cursor:pointer;padding:6px 10px;border-radius:8px;border:1.5px solid var(--border);background:var(--card-bg);font-size:var(--fs-xs);display:flex;flex-direction:column;align-items:center;gap:2px;min-width:56px">
@@ -2231,8 +2258,8 @@ const Stats={
     const wp=STORE.getWeeklyPlan(yw);
     const goals=wp.goals||[];
     let h='';
-    h+=`<div class="card"><div class="card-title" style="justify-content:space-between">
-      <span onclick="Stats._calWeekYW=undefined;Stats.render()" style="cursor:pointer;color:var(--primary)">← 返回</span>
+    h+=`<div class="card" id="statsWeekView" tabindex="-1"><div class="card-title" style="justify-content:space-between">
+      <button type="button" class="week-back" onclick="Stats.leaveWeek()">← ${this._rankReturn?'返回排行':'返回'}</button>
       <span>📅 ${yw} (${days[0].slice(5)} - ${days[6].slice(5)})</span>
       <span style="display:flex;gap:4px">
         <button class="btn btn-outline btn-sm" style="padding:4px 8px;min-height:28px" onclick="Stats._calWeekYW=Stats._prevWeekYW('${yw}');Stats.render()">◀</button>
@@ -2254,10 +2281,10 @@ const Stats={
     }
     // 7天列
     const dowLabels=['日','一','二','三','四','五','六'];
-    h+=`<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px">`;
+    h+=`<div class="stats-week-days">`;
     for(let i=0;i<7;i++){
       const ds=days[i];
-      const d=new Date(ds);
+      const d=new Date(ds+"T12:00:00");
       const dom=d.getDate();
       const dow=dowLabels[d.getDay()];
       const isToday=ds===Score.todayStr();
@@ -2269,7 +2296,7 @@ const Stats={
       const state=!score.hasRecord||score.dailyScore===null?'empty':score.dailyScore>=85?'perfect':score.dailyScore>=70?'good':score.dailyScore>=50?'mid':score.dailyScore>0?'low':'zero';
       const bg=state==='perfect'?'#D1FAE5':state==='good'?'#ECFDF5':state==='mid'?'#F1F5F9':state==='low'?'#FEF3C7':state==='zero'?'#FEE2E2':'transparent';
       const border=state==='perfect'?'#A7F3D0':state==='good'?'#A7F3D0':state==='low'?'#FDE68A':state==='zero'?'#FECACA':'transparent';
-      h+=`<div onclick="Stats._showDayDetail('${ds}')" style="background:${bg};border:1.5px solid ${border};border-radius:8px;padding:8px 6px;cursor:pointer;min-height:120px;${isToday?'box-shadow:0 0 0 2px var(--primary);':''}">
+      h+=`<div class="${score.dailyScore===100?'award-day':''}" onclick="Stats._showDayDetail('${ds}')" style="background:${bg};border:1.5px solid ${border};border-radius:8px;padding:8px 6px;cursor:pointer;min-height:120px;${isToday?'box-shadow:0 0 0 2px var(--primary);':''}">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
           <span style="font-size:var(--fs-sm);font-weight:700;color:var(--text-strong)">${dom}</span>
           <span style="font-size:var(--fs-xs);color:var(--text-muted)">周${dow}</span>
@@ -2321,14 +2348,11 @@ const Stats={
       // 每周方块
       h+=`<div style="display:flex;flex-wrap:wrap;gap:3px;margin-top:8px">`;
       for(let w=0;w<26;w++){
-        const d=new Date(today);d.setDate(d.getDate()-d.getDay()-w*7);
+        const d=new Date(today);d.setDate(d.getDate()-w*7);
         const yw=Score.dateToYW(Score.dateStr(d));
-        const days=Score.getWeekDays(yw);
-        let total=0,count=0;
-        for(const dd of days){const s=Score.calcDailyScore(dd);total+=s.hasRecord&&s.dailyScore!==null?s.dailyScore:0;count++;}
-        const avg=Math.round(total/count);
+        const {average:avg,count}=Score.weekScores(yw,allDaily);
         const bg=count===0?'#F1F5F9':avg>=85?'#bbf7d0':avg>=70?'#dcfce7':avg>=50?'#fef3c7':avg>0?'#fecaca':'#fee2e2';
-        h+=`<div title="${yw} 周均${avg}分" style="width:28px;height:28px;border-radius:4px;background:${bg};cursor:pointer;font-size:8px;display:flex;align-items:center;justify-content:center;color:var(--text-strong);font-weight:600" onclick="Stats._scoreWeekYW='${yw}';Stats.render()">${yw.slice(-2)}</div>`;
+        h+=`<div title="${yw} ${count?'周均'+avg+'分':'无记录'}" style="width:28px;height:28px;border-radius:4px;background:${bg};cursor:pointer;font-size:8px;display:flex;align-items:center;justify-content:center;color:var(--text-strong);font-weight:600" onclick="Stats._scoreWeekYW='${yw}';Stats.render()">${yw.slice(-2)}</div>`;
       }
       h+=`</div>`;
       h+=`<div style="font-size:var(--fs-xs);color:var(--text-muted);margin-top:4px">近26周 · 数字=周号 · 点击查看该周趋势</div>`;
@@ -2361,7 +2385,7 @@ const Stats={
   _showDayDetail(dateStr){
     const rec=STORE.getDaily(dateStr);
     const score=Score.calcDailyScore(dateStr);
-    const dow='周'+['日','一','二','三','四','五','六'][new Date(dateStr).getDay()];
+    const dow='周'+['日','一','二','三','四','五','六'][new Date(dateStr+'T12:00:00').getDay()];
     let detail='';
     if(!score.hasRecord){
       detail=`📅 ${dateStr} ${dow}\n\n该日期暂无记录。`;
@@ -2373,16 +2397,15 @@ const Stats={
       detail=`📅 ${dateStr} ${dow}\n\n`;
       detail+=`📋 任务：完成 ${done}/${total}（${total>0?Math.round(done/total*100):0}%）\n`;
       detail+=`📱 电子产品：${score.electronicsScore!=null?score.electronicsScore+'分':'未记录'}\n`;
-      detail+=`😴 睡眠：${score.sleepScore!=null?score.sleepScore+'分':'未记录'}\n`;
+      detail+=`🌿 生活习惯：${score.sleepScore!=null?score.sleepScore+'分':'未记录'}\n`;
       detail+=`🎯 定力：${score.focusScore!=null?score.focusScore+'分':'未记录'}\n`;
-      detail+=`💪 运动：${score.exerciseScore!=null?Number((score.exerciseScore*Preferences.get().sportWeight/100).toFixed(2))+'分贡献':'未记录'}\n`;
-      if(score.specialtyScore!==null)detail+=`🦵 腿部专项：${score.specialtyScore}/40（总分${score.specialtyAdjustment>=0?'+':''}${score.specialtyAdjustment}）\n`;
+      detail+=`💪 运动：${score.exercisePoints} 分贡献${score.exerciseBonus?'（含奖励 '+score.exerciseBonus+' 分）':''}\n`;
       detail+=`\n🏆 基础分：${score.baseScore??0} · 最终总分：${score.dailyScore!==null?score.dailyScore:'未计算'}/100`;
       const rv=safeRec.review||{};
       if(rv.notes)detail+=`\n\n📝 备注：${rv.notes}`;
     }
     const overlay=document.createElement('div');overlay.className='modal-overlay';overlay.onclick=function(e){if(e.target===overlay)overlay.remove();};
-    overlay.innerHTML=`<div class="modal"><h3>日详情</h3><pre style="white-space:pre-wrap;font-size:var(--fs-sm);line-height:1.6;color:var(--text-main)">${detail}</pre><div class="btn-row"><button class="btn btn-primary btn-sm" onclick="this.closest('.modal-overlay').remove()">关闭</button></div></div>`;
+    overlay.innerHTML=`<div class="modal"><h3>日详情</h3>${ScoreRanks.detail(dateStr,STORE.getAllDaily())}<pre style="white-space:pre-wrap;font-size:var(--fs-sm);line-height:1.6;color:var(--text-main)">${escapeHtml(detail)}</pre><div class="btn-row"><button class="btn btn-primary btn-sm" onclick="this.closest('.modal-overlay').remove()">关闭</button></div></div>`;
     document.body.appendChild(overlay);
   },
 
@@ -2397,23 +2420,24 @@ const Stats={
       if(!weekCache[yw])weekCache[yw]=Score.calcWeeklyStats(yw);
       return weekCache[yw];
     };
-    const exKeys=['ex_legs_front','ex_legs_back','ex_glutes','ex_swim','ex_pull','ex_push','ex_calves','ex_core','ex_abs'];
-    const header=['日期','星期','完成数','计划总数','完成率','已完成训练项目','护肤','定力','新联系人','睡眠时长','入睡时间','手机禁用','碎片时间','备注','V','W','X1_睡眠h','X2_入睡','Y_定力','avgEx','AF','AG','AH','AJ','AE'];
+    const header=['日期','星期','完成数','计划总数','完成率','已完成训练项目','护肤','定力','新联系人','睡眠时长','入睡时间','手机禁用','碎片时间','备注','V','W','X1_睡眠h','X2_入睡','Y_定力','avgEx','AF','AG','AH','AJ','AE','日综合分','运动贡献','含运动奖励','运动状态'];
     const rows=[header.join(',')];
     for(const d of dates){
       const rec=allDaily[d];
       const tasks=rec.tasks||[];const done=tasks.filter(t=>t.completed).length;const total=tasks.length;
       const rv=rec.review||{};const dims=rv.dimensions||{};
-      const dow='周'+['日','一','二','三','四','五','六'][new Date(d).getDay()];
+      const dow='周'+['日','一','二','三','四','五','六'][new Date(d+'T12:00:00').getDay()];
       const ws=getWeekStats(d);
       const row=[d,dow,done,total,total>0?(done/total).toFixed(4):0];
-      row.push('"'+(rv.workout||[]).filter(item=>item.done).map(item=>item.name).join('、').replace(/"/g,'""')+'"');
+      row.push('"'+MusclePlan.completed(rv).join('、').replace(/"/g,'""')+'"');
       row.push(dims.skincare?1:0);
       row.push(rv.focus||0);
       row.push('"'+((rv.newClassmates||'').replace(/"/g,'""'))+'"');
       row.push(rv.sleepHours||0,rv.sleepTime||0,rv.phoneRule!==undefined?rv.phoneRule:'',rv.screenTime||0);
       row.push('"'+((rv.notes||'').replace(/"/g,'""'))+'"');
-      row.push(ws.V.toFixed(4),ws.W.toFixed(2),ws.X.toFixed(2),ws.X_sleepT!==null?ws.X_sleepT.toFixed(2):'',ws.Y,ws.avgEx.toFixed(2),Math.round(ws.AF),Math.round(ws.AG),Math.round(ws.AH),Math.round(ws.AJ),Math.round(ws.AE));
+      row.push(ws.V.toFixed(4),ws.W.toFixed(2),ws.X.toFixed(2),ws.X_sleepT!==null?ws.X_sleepT.toFixed(2):'',ws.Y,ws.avgEx.toFixed(2),Math.round(ws.AF),Math.round(ws.AG),Math.round(ws.AH),Math.round(ws.AJ),ws.AE??'');
+      const score=Score.calcDailyScore(d,rec);
+      row.push(score.dailyScore??'',score.exercisePoints??'',score.exerciseBonus??'',MusclePlan.status(rv));
       rows.push(row.join(','));
     }
     const blob=new Blob(['﻿'+rows.join('\n')],{type:'text/csv;charset=utf-8'});
@@ -2429,7 +2453,7 @@ const Stats={
   },
 
   showRules(){
-    const rules=`综合分按任务、运动、生活习惯和电子产品四项权重加总。任务完成率达到 ${Preferences.get().rate}% 得满分。运动按当天自定清单的完成比例计分。任务、睡眠、碎片时间的参考值可在统计页调整。`;
+    const rules=`综合分按任务、运动、生活习惯和电子产品四项权重加总。任务完成率达到 ${Preferences.get().rate}% 得满分。自定运动按清单完成比例计分。分类训练中，腿部和其他运动各占基础分的一半。有氧或三类非腿部运动达到非腿部基础分上限，每多一类加 2.5 分，奖励最多 5 分。分类训练总贡献不超过 15 分。周分为有效日综合分的平均值。任务、睡眠、碎片时间的参考值可在统计页调整。`;
     const overlay=document.createElement('div');overlay.className='modal-overlay';overlay.onclick=function(e){if(e.target===overlay)overlay.remove();};
     overlay.innerHTML=`<div class="modal"><h3>📖 评分规则说明（V3）</h3><pre style="white-space:pre-wrap;font-size:var(--fs-sm);line-height:1.6;color:var(--text-main)">${rules}</pre><div class="btn-row"><button class="btn btn-primary btn-sm" onclick="this.closest('.modal-overlay').remove()">关闭</button></div></div>`;
     document.body.appendChild(overlay);
@@ -2573,7 +2597,7 @@ const Planning={
   },
   ceremony(plan,annual=false){
     const items=this.items(plan,annual),done=items.filter(x=>x.completed).length;
-    return `<div class="plan-ceremony"><div class="plan-kicker">${annual?'年度目标':'月度目标'}</div><h3>${escapeHtml(annual?plan.title||'年度计划':this._monthKey+' 月计划')}</h3><div>${done} / ${items.length} 项目标已完成 ${items.length&&done===items.length?' · ✨ 全部完成':''}</div><div class="plan-progress"><i style="width:${items.length?done/items.length*100:0}%"></i></div>${items.map((x,i)=>`<div class="plan-goal ${x.completed?'done':''}"><button class="plan-check ${x.completed?'done':''}" role="checkbox" aria-checked="${!!x.completed}" aria-label="${x.completed?'取消完成':'完成目标'}" onclick="Planning.toggle(${annual},${i},${!x.completed})"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><span class="plan-goal-text">${escapeHtml(x.text)}</span>${x.completed?'<span class="plan-done-label">已完成</span>':''}</div>`).join('')||'<p>写下第一项目标，开启新的旅程。</p>'}</div>`;
+    return `<div class="plan-ceremony ${items.length&&done===items.length?'pr-ring':''}"><div class="plan-kicker">${annual?'年度目标':'月度目标'}</div><h3>${escapeHtml(annual?plan.title||'年度计划':this._monthKey+' 月计划')}</h3><div>${done} / ${items.length} 项目标已完成 ${items.length&&done===items.length?' · ✨ 全部完成':''}</div><div class="plan-progress"><i style="width:${items.length?done/items.length*100:0}%"></i></div>${items.map((x,i)=>`<div class="plan-goal ${x.completed?'done':''}"><button class="plan-check ${x.completed?'done':''}" role="checkbox" aria-checked="${!!x.completed}" aria-label="${x.completed?'取消完成':'完成目标'}" onclick="Planning.toggle(${annual},${i},${!x.completed})"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><span class="plan-goal-text">${escapeHtml(x.text)}</span>${x.completed?'<span class="plan-done-label">已完成</span>':''}</div>`).join('')||'<p>写下第一项目标，开启新的旅程。</p>'}</div>`;
   },
   toggle(annual,index,checked){
     if(annual){const all=STORE.getAnnualGoals(),p=all.find(x=>x.id===this._annualId);p.commitments=this.items(p,true);p.commitments[index].completed=checked;p.commitments[index].completedAt=checked?new Date().toISOString():null;STORE.setAnnualGoals(all);}
@@ -2836,39 +2860,6 @@ const Planning={
 /* =================================================================================
  * 自定义运动项目与每日打卡
  * ================================================================================= */
-// Each recorded day owns its checklist, including the names in use on that day.
-const MusclePlan = {
-  summary(review = {}) {
-    const items = review.workout || [];
-    const done = items.filter(item => item.done).length;
-    return {recorded: items.length > 0, score: items.length ? Math.round(done * 100 / items.length) : 0,
-      count: done, hasSwim: items.some(item => item.done && item.name.includes('游泳'))};
-  }
-};
-const Specialty = {
-  date: '',
-  openDate(date) { this.date = date; switchTab('specialty'); },
-  names() { return STORE.getConfig().workouts || []; },
-  render() {
-    this.date ||= Score.todayStr();
-    const items = STORE.getDaily(this.date)?.review?.workout || this.names().map(name => ({name, done:false}));
-    const rows = items.map((item,index) => `<label class="habit-row"><span>${escapeHtml(item.name)}</span><input type="checkbox" ${item.done?'checked':''} onchange="Specialty.toggle(${index},this.checked)"></label>`).join('');
-    document.getElementById('specialtyContent').innerHTML = `<div class="card"><h3 class="card-title">运动记录</h3><input aria-label="训练日期" type="date" value="${this.date}" onchange="if(this.value)Specialty.openDate(this.value)">${rows || '<p>先添加一个训练项目。</p>'}</div><form class="card" onsubmit="Specialty.configure(event)"><label for="workouts" class="card-title">日常训练项目</label><textarea id="workouts" rows="4" placeholder="每行一个项目">${escapeHtml(this.names().join('\n'))}</textarea><button class="btn btn-primary" type="submit">保存项目</button></form>`;
-  },
-  configure(event) {
-    event.preventDefault();
-    const names = [...new Set(document.getElementById('workouts').value.split('\n').map(s => s.trim()).filter(Boolean))];
-    STORE.setConfig({...STORE.getConfig(),workouts:names});
-    this.render(); showToast('训练项目已保存','success');
-  },
-  toggle(index,done) {
-    const rec = Tasks._getOrCreate(this.date);
-    rec.review.workout ||= this.names().map(name => ({name,done:false}));
-    rec.review.workout[index].done = done;
-    STORE.setDaily(this.date,rec); this.render();
-  }
-};
-
 async function init(){
   try {
     if (!window.PlanBrowserStorage?.ready) {

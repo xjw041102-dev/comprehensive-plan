@@ -1,0 +1,20 @@
+.exercise-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.exercise-grid h4{margin:18px 0 6px}
+#specialtyContent select{max-width:63%}
+.period-report{color:#394653;overflow-wrap:anywhere}
+.report-tools,.report-range{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
+.report-tools h3{margin:0}
+.period-report button{background:transparent;color:inherit;border:0;border-radius:12px;min-height:36px;padding:6px 12px;cursor:pointer;font:inherit;font-size:14px}
+.period-report button:hover,.period-report button[aria-pressed=true]{background:#e9f5f2;color:#166652}
+.period-report button:disabled{opacity:.3;cursor:default}
+.report-range{margin:10px 0;justify-content:center;font-variant-numeric:tabular-nums}
+.report-range button:first-child,.report-range button:last-child{font-size:21px}
+.report-numbers{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;color:#596878;font-size:14px}
+.report-numbers b{display:block;color:#273747;font-size:clamp(19px,3vw,27px);margin:.3em auto}
+.report-bars{display:flex;gap:1.2%;margin:24px 0 32px;border-bottom:1px solid #dde5ea}
+.report-bars div{flex:1;position:relative;height:72px}
+.report-bars i{display:block;position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:94%;max-width:38px;background:#70b9ab;border-radius:5px 5px 0 0}
+.report-bars small{position:absolute;top:100%;left:50%;transform:translateX(-50%);color:#63717f;font-size:11px;white-space:nowrap}
+.period-report summary{cursor:pointer}
+.period-report p{white-space:pre-wrap;margin:10px 0}
+@media(max-width:600px){.exercise-grid{grid-template-columns:1fr;gap:4px}.period-report button{padding:4px 7px;font-size:13px}.report-tools h3{width:100%}.report-range{gap:0}.report-numbers{font-size:12px}}
