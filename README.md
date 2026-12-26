@@ -1,3 +1,15 @@
+## Comprehensive Plan
+
+A local-first planner for students balancing classes, internships, and side projects. Plan your week, check off overlapping tasks separately, and review how you spent your time.
+
+**One hour, two activities.** A lecture from 8:15 to 8:45 fits inside an 8:00–9:00 commute. Both tasks count as done, while the time spent is still one hour.
+
+**First-run testing.** I asked Grok Bot to try the public planner with an empty schedule. It spotted a deadline appearing twice, once in the task title and once in the time field.
+
+The interface and guide below are in Chinese. Sync and AI assistance are optional.
+
+---
+
 # 综合计划
 
 把全年目标拆到今天，记录每天的行动和作息，周末回看一周的变化。
