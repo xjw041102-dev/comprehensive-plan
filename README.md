@@ -55,7 +55,7 @@ The interface and guide below are in Chinese. Sync and AI assistance are optiona
 
 ## 自己启动
 
-1. 下载[最新稳定版](https://github.com/xjw041102-dev/comprehensive-plan/releases/latest)中的 **comprehensive-plan-v0.4.0.zip** 或 **Source code (zip)**，解压后放在固定位置。电脑安装 [Python 3.8 或更高](https://www.python.org/downloads/)，使用新版 Chrome、Edge 或 Safari。软件是本地网页，依赖已附带，本地使用无需安装 Node。
+1. 下载[最新稳定版](https://github.com/xjw041102-dev/comprehensive-plan/releases/latest)中的 **Source code (zip)**，解压后放在固定位置。电脑安装 [Python 3.8 或更高](https://www.python.org/downloads/)，使用新版 Chrome、Edge 或 Safari。软件是本地网页，依赖已附带，本地使用无需安装 Node。
 2. 在含 `start.py` 的文件夹打开终端。macOS 或 Linux 运行 `python3 start.py`，Windows 运行 `py -3 start.py`。也可在系统允许时打开 `start.command`（Mac）或 `start.cmd`（Windows）。若系统拦截，核对来源后使用上面的终端命令。
 3. 浏览器打开 [电脑本地页](http://127.0.0.1:18437/)。首次引导有七页，可跳过。保持启动器运行，停止按 Ctrl+C。下次用同一命令、同一浏览器和网址。端口冲突先检查上次的服务，首次安装也可加 `--port 18438` 并一直使用新端口。
 4. 已有公开版用户，先去「统计 → 工具 → 下载 JSON」。停止旧服务再用原地址启动。已启用云同步的用户请在升级前确认已保存原访问码，更新后需要重新输入。不要把自己用过的目录、备份或访问码转给别人。
