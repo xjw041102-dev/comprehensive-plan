@@ -1,0 +1,91 @@
+/* Task history stays in a native modal, separate from editable and synced fields. */
+.history-launch {
+  display:inline-flex; align-items:center; gap:5px; margin-left:auto; padding:6px 10px;
+  font:inherit; font-size:13px; font-weight:600; letter-spacing:normal; border:1px solid #dceae5;
+  border-radius:12px; background:#f5faf8; color:#176b58; cursor:pointer;
+}
+.history-launch:hover, #historyPanel button:not(:disabled):hover { filter:brightness(.96) }
+body:has(#historyPanel[open]) { overflow:hidden }
+#historyPanel {
+  color:#24312f; width:min(620px,calc(100% - 28px)); max-width:none; border:0; padding:0;
+  max-height:90vh; max-height:90dvh; margin:auto; background:#fff; border-radius:24px;
+  box-shadow:0 20px 80px #1d39353b; font-size:15px; text-align:left; overscroll-behavior:contain;
+}
+#historyPanel[open] { display:flex; flex-direction:column }
+#historyPanel::backdrop { background:#18342f55; backdrop-filter:blur(4px) }
+#historyPanel [hidden] { display:none!important }
+#historyPanel :is(input, button, select, textarea) { margin:0; min-width:0; font:inherit; line-height:1.35; color:inherit }
+#historyPanel :is(button, select) { cursor:pointer; font-size:14px; font-weight:550; background:#eff4f3; border:0; border-radius:11px; padding:10px 14px; white-space:nowrap }
+#historyPanel button:disabled { opacity:.45; cursor:default }
+#historyPanel :is(input, button, select, textarea):focus-visible, .history-launch:focus-visible { outline:2px solid #087b5c; outline-offset:2px }
+#historyPanel button.hist-primary { color:white; background:#11765d }
+.hist-head, .hist-query, .hist-filters, .hist-buttons, .hist-detail, #histRows li, #histRows label { display:flex; gap:10px; align-items:center }
+.hist-head { padding:22px 24px 16px }
+#histTitle { margin:0 auto 0 0; font-size:21px; color:#193b33; font-weight:680; line-height:1.35; letter-spacing:-.02em }
+#historyPanel #histClose { border-radius:50%; font-size:23px; padding:0; width:34px; height:34px; color:#425a56 }
+#historyPanel #histDemo, #historyPanel .hist-view { color:#146853; background:transparent; padding:8px 4px; font-size:13px }
+#histForm { padding:0 24px 15px; border-bottom:1px solid #e2eae7 }
+.hist-query { align-items:stretch }
+#historyPanel #histQuery { flex:1; font-size:16px; padding:11px 13px; border-radius:12px; border:1px solid #b8cdc5; background:#fcfefd }
+#historyPanel .hist-query button { padding:0 22px }
+.hist-filters { flex-wrap:wrap; gap:10px 14px; padding-top:13px; color:#536760 }
+.hist-filters label { display:flex; align-items:center; gap:6px; font-size:13px; margin:0 }
+#historyPanel .hist-filters :is(select,input) { font-size:13px; padding:7px 8px; min-height:34px; width:auto; background:#f2f6f5; color:#36554c; border:none; border-radius:9px; font-variant-numeric:tabular-nums }
+.hist-until { margin-left:auto!important }
+.hist-body { min-height:0; overflow:auto; overscroll-behavior:contain; padding:0 24px }
+#historyPanel p { margin:0; font-size:13px; line-height:1.65; color:#536961; overflow-wrap:anywhere }
+#historyPanel #histMeta { padding:15px 0 }
+#histRows { padding:0; margin:0; list-style:none }
+#histRows li { padding:13px 1px; border-top:1px solid #e8eeeb; scroll-margin:12px }
+#histRows li:focus-within { background:#f2faf6 }
+#histRows label { flex:1; cursor:pointer; min-width:0; font-weight:400; margin:0; gap:14px }
+#histRows input { flex:none; width:18px; height:18px; padding:0; accent-color:#10765b; cursor:pointer }
+#histRows .hist-item { display:grid; gap:5px; min-width:0 }
+.hist-text { font-size:15px; font-weight:520; color:#273633; overflow-wrap:anywhere; line-height:1.5 }
+.hist-detail { flex-wrap:wrap; font-size:12px; gap:5px 9px; color:#5b706b; font-variant-numeric:tabular-nums }
+.hist-detail .hist-id { font-weight:650; letter-spacing:.01em; color:#36524a; background:#f0f4f3; border-radius:5px; padding:2px 5px }
+.hist-detail .hist-open { color:#925221 }
+.hist-detail .hist-done { color:#08714f }
+#histAnswer { background:#edf8f2; padding:16px 17px; border-radius:15px; margin:0 0 15px }
+#histAnswer h3 { color:#105a45; margin:0 0 4px; font-size:14px }
+#historyPanel #histAnswer p { font-size:15px; color:#183e32; font-weight:550 }
+.hist-cites { display:grid; justify-items:start; gap:6px; margin-top:10px }
+#historyPanel .hist-cites button { font-weight:500; font-size:13px; background:#ffffffcc; color:#0e6350; padding:6px 9px; border-radius:8px; text-align:left; white-space:normal; overflow-wrap:anywhere }
+#histActions { padding:16px 24px 19px; flex:none; border-top:1px solid #d9e5df; background:#fcfefd }
+#histCount { margin-right:auto; color:#324941; font-size:13px; font-variant-numeric:tabular-nums }
+#historyPanel #histHelp { padding-top:9px; font-size:12px }
+#historyPanel #histNotice:not(:empty) { margin-top:5px; color:#12614e; font-weight:520 }
+#historyPanel #histManual { margin-top:8px; font-size:14px; width:100%; max-height:100px }
+.pp-row.hist-target { outline:2px solid #19866a; outline-offset:3px; border-radius:10px }
+@media (max-width:560px) {
+  #historyPanel { border-radius:19px; width:calc(100% - 16px); max-height:94dvh }
+  .hist-head { padding:16px 15px 13px; gap:8px }
+  #histTitle { font-size:18px }
+  #histForm { padding:0 15px 12px }
+  #historyPanel #histQuery { padding:11px 9px }
+  #historyPanel .hist-query button { padding:0 14px }
+  .hist-query, .hist-buttons { gap:7px }
+  .hist-filters { gap:7px; padding-top:10px }
+  .hist-filters label { flex:1; min-width:0 }
+  .hist-filters label span { display:none }
+  .hist-filters .hist-until { flex:1.55 }
+  #historyPanel .hist-filters select { background-image:none }
+  #historyPanel .hist-filters :is(select,input) { padding:8px 3px; width:100%; font-size:13px }
+  .hist-body { padding:0 15px }
+  #histRows label { gap:9px }
+  #histActions { padding:12px 15px 14px }
+  #historyPanel .hist-buttons button { font-size:13px; padding:10px 11px }
+  .hist-detail { gap:6px }
+  #histCount { font-size:12px }
+}
+@media (max-height:560px) {
+  #historyPanel[open] { display:block; overflow:auto }
+  .hist-body { overflow:visible }
+}
+@media (max-width:370px) {
+  #historyPanel .hist-filters :is(input,select) { font-size:12px }
+  #historyPanel .hist-filters select { appearance:auto }
+  .hist-filters { gap:4px }
+  .hist-filters .hist-until { flex:1.7 }
+}
+#histHelp a { color:#116c55; font-weight:600; white-space:nowrap }
