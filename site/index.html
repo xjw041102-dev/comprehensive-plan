@@ -765,6 +765,7 @@ html,body{background:#f0f5f4}
 <link rel="stylesheet" href="./finish.css">
 <link rel="stylesheet" href="./reports.css">
 <link rel="stylesheet" href="./start.css">
+<link rel="stylesheet" href="./history.css">
 </head>
 <body>
 
@@ -773,6 +774,45 @@ html,body{background:#f0f5f4}
 </div>
 <dialog id="intro" aria-labelledby="intro-title" class="entry-sheet"></dialog>
 <dialog id="backupSheet" aria-labelledby="backup-title" class="entry-sheet"></dialog>
+
+<dialog id="historyPanel" aria-labelledby="histTitle">
+  <div class="hist-head">
+    <h2 id="histTitle">查历史任务</h2>
+    <button type="button" id="histDemo">试用示例</button>
+    <button type="button" id="histClose" aria-label="关闭历史搜索">×</button>
+  </div>
+  <form id="histForm">
+    <div class="hist-query">
+      <input type="search" id="histQuery" autofocus required minlength="2" maxlength="120" placeholder="如「展览到哪一步了？」" aria-label="历史任务关键词" autocomplete="off">
+      <button type="submit" class="hist-primary">搜索</button>
+    </div>
+    <div class="hist-filters">
+      <label><span>范围</span><select id="histDays" aria-label="检索天数">
+        <option value="7">近 7 天</option><option value="30">近 30 天</option>
+        <option selected value="90">近 90 天</option><option value="365">近 365 天</option>
+      </select></label>
+      <label><span>状态</span><select id="histState" aria-label="任务勾选状态">
+        <option value="all">全部</option><option value="done">已勾选</option><option value="open">未勾选</option>
+      </select></label>
+      <label class="hist-until"><span>截至</span><input type="date" id="histUntil" aria-label="检索截止日" required></label>
+    </div>
+  </form>
+  <div class="hist-body">
+    <p id="histMeta" role="status"></p>
+    <div id="histAnswer" hidden></div>
+    <ol id="histRows" aria-label="匹配的任务"></ol>
+  </div>
+  <div id="histActions" hidden>
+    <div class="hist-buttons">
+      <span id="histCount"></span>
+      <button type="button" id="histCopy">复制给助手</button>
+      <button type="button" id="histGenerate" class="hist-primary">生成建议</button>
+    </div>
+    <p id="histHelp"></p>
+    <p id="histNotice" role="status"></p>
+    <textarea id="histManual" rows="4" aria-label="手动复制选中的记录和问题" readonly hidden></textarea>
+  </div>
+</dialog>
 
 <!-- ====== Tab 1: 任务 ====== -->
 <div class="tab-content active" id="tab-tasks">
@@ -841,6 +881,8 @@ html,body{background:#f0f5f4}
 <script src="./plan-load.js"></script>
 <script src="./weekly-actions.js"></script>
 <script src="./task-time.js"></script>
+<script src="./history-search.js"></script>
+<script src="./history-panel.js"></script>
 <script src="./parallel-plan.js"></script>
 <script src="./task-schedule.js"></script>
 <script src="./task-drag.js"></script>
@@ -1140,7 +1182,10 @@ const Tasks={
       <div class="progress-wrap"><div class="progress-bar" style="width:${rate}%"></div></div></div>`;
 
     // Checklist
-    html+=`<div class="card"><div class="card-title">今日任务</div>`;
+    html+=`<div class="card"><div class="card-title">今日任务
+      <button type="button" class="history-launch" aria-haspopup="dialog" aria-controls="historyPanel" onclick="HistoryPanel.open()">
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="8" r="5.8"/><path d="M12.5 12.5 18 18" stroke-linecap="round"/></svg>查历史
+      </button></div>`;
     html+=ParallelPlan.rows(tasks);
     html+=`<div class="add-task-row quick-task" id="quickTaskForm">
       <input type="text" id="newTaskInput" aria-label="新任务" placeholder="添加任务，如明天 15:00 前发修改表">

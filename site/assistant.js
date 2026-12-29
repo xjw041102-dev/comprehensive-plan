@@ -106,7 +106,7 @@ const AssistantPanel=(()=>{
         intro();
         if(result.expired)add('p','助手码已过期，请重新授权。');
       }
-      add('div','助手可分次读取各日期的任务、目标、反思、回顾、作息、专项和分数。请只连接你信任的服务，内容可能由对方处理。',body,'entry-info');
+      add('div','助手可按关键词查找历史任务，或分次读取各日期的任务、目标、反思、回顾、作息、专项和分数。请只连接你信任的服务，内容可能由对方处理。',body,'entry-info');
       add('p','只读可分析计划。草案模式还可提议变动，须你在这里确认后写入。助手码 30 天有效，仅保留一条连接。');
       const row=add('div','',body,'entry-actions ai-gap');
       for(const [mode,label] of [['read','只读'],['draft','可提交草案']]){

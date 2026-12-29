@@ -14,6 +14,7 @@ const PlanSync = (() => {
     try {const s=JSON.parse(sessionStorage.getItem(token));return s?.url===credentials()?.url?s?.key:null;}
     catch {return null;}
   };
+  let localModel=null;
   let header=null, vault=null, available=false, lastDiskHash='', changing=false;
   const locked=()=>header&&!vault;
   async function configure(){
@@ -284,6 +285,7 @@ const PlanSync = (() => {
       const data=await res.json();
       local=data.app===id;
       available=local&&!!data.supportsEncryption;
+      localModel=local && typeof data.localModel==='string' ? data.localModel : null;
       if(header&&!data.vault)throw Error();
       if(data.vault && JSON.stringify(data.vault)!==JSON.stringify(header)){
         header=data.vault; vault=null;lastDiskHash='';
@@ -301,5 +303,5 @@ const PlanSync = (() => {
     addEventListener('storage',e=>{if([account,token].includes(e.key)){generation++;conflict=null;cloud='';status();}});
     setInterval(()=>{if(!document.hidden){if(!local || disk.includes('失败'))void probe();void sync();}},60000);
   }
-  return {configure,beforeReplace,plainDesktop:()=>local&&!header,init,changed,flush,open,assistant,resolve,connect,disconnect,connected};
+  return {historyModel:()=>local?localModel:null,configure,beforeReplace,plainDesktop:()=>local&&!header,init,changed,flush,open,assistant,resolve,connect,disconnect,connected};
 })();

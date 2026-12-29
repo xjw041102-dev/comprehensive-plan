@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 
 SITE = Path(__file__).resolve().parent / 'site'
 LOCK = threading.Lock()
+INFERENCE = threading.Lock()
 ID = 'comprehensive-plan-local-v3'
 PATTERN = re.compile(r'^plan-\d{8}-\d{12}-[0-9a-f]{16}\.json$')
 
@@ -158,18 +159,46 @@ class Handler(LocalHandler):
             try:
                 with LOCK:
                     header = current(self.server.folder)
-                return self.reply(200, app=ID, vault=header, supportsEncryption=True)
+                return self.reply(200, app=ID, vault=header, supportsEncryption=True,
+                                  localModel=getattr(self.server, 'local_model', None))
             except (OSError, ValueError):
                 return self.reply(503, error='请检查电脑加密备份目录')
         if path.startswith('/api/'):
             return self.reply(404, error='此启动方式使用电脑备份，请在顶部配置云同步。')
         return super().do_GET()
 
+    def suggest(self):
+        model = getattr(self.server, 'local_model', None)
+        if not model:
+            return self.reply(404, error='本次启动未开启本机 AI。')
+        import history_ai
+        if not INFERENCE.acquire(blocking=False):
+            return self.reply(429, error='上一条建议还在生成，请稍后再试。')
+        try:
+            size = int(self.headers.get('Content-Length', 0))
+            if not 0 < size <= 16384:
+                return self.reply(413, error='请选择最多 5 条来源。')
+            raw = self.rfile.read(size)
+            if len(raw) != size:
+                return self.reply(400)
+            result = history_ai.generate(model, json.loads(raw))
+            return self.reply(200, **result)
+        except (ValueError, RecursionError):
+            return self.reply(400, error='请重新搜索并选择来源。')
+        except history_ai.Unavailable:
+            return self.reply(503, error='本机模型不可用。请检查 Ollama 和已下载的模型，或复制给助手。')
+        except history_ai.Ungrounded:
+            return self.reply(422, error='模型回复未通过原文引用校验，请调整所选记录后再试。')
+        finally:
+            INFERENCE.release()
+
     def do_POST(self):
-        if (self.path != '/api/desktop' or self.headers.get('Host') != self.server.host
+        if (self.path not in ('/api/desktop', '/api/history/suggest') or self.headers.get('Host') != self.server.host
                 or self.headers.get('Origin') != 'http://' + self.server.host
                 or self.headers.get('X-Plan-Desktop') != ID or self.headers.get_content_type() != 'application/json'):
             return self.reply(403)
+        if self.path == '/api/history/suggest':
+            return self.suggest()
         try:
             size = int(self.headers.get('Content-Length', 0))
             if not 0 < size <= 12 * 1024 * 1024:
@@ -192,7 +221,14 @@ def main():
     parser.add_argument('--port', type=int, default=18437)
     parser.add_argument('--no-open', action='store_true')
     parser.add_argument('--check', action='store_true')
+    parser.add_argument('--local-ai', metavar='MODEL:TAG', help='仅在点生成时调用本机 Ollama，例如 qwen3.5:4b')
     args = parser.parse_args()
+    if args.local_ai is not None:
+        import history_ai
+        try:
+            history_ai.local_model(args.local_ai)
+        except ValueError as exc:
+            parser.error(str(exc))
     if not 1024 <= args.port <= 65535:
         parser.error('端口范围 1024–65535')
     host = '127.0.0.1:%d' % args.port
@@ -217,6 +253,7 @@ def main():
         parser.error('该端口不可用。请核对原服务或用 --port 指定固定新端口，不同地址的数据分开保存。')
     server.host = host
     server.folder = folder
+    server.local_model = args.local_ai
     print('综合计划', url, '\n电脑备份', folder, '\n保持此窗口运行。按 Ctrl+C 停止。', flush=True)
     if not args.no_open:
         threading.Timer(0.3, webbrowser.open, args=[url]).start()
