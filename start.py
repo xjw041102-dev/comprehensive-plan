@@ -106,6 +106,11 @@ class LocalHandler(SimpleHTTPRequestHandler):
     timeout = 15
 
     def end_headers(self):
+        path = getattr(self, 'path', '').partition('?')[0]
+        if path == '/service-worker.js':
+            self.send_header('Cache-Control', 'no-store')
+        elif not path.startswith('/api/'):
+            self.send_header('Cache-Control', 'no-cache')
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -236,7 +241,8 @@ def main():
     if not 1024 <= args.port <= 65535:
         parser.error('端口范围 1024–65535')
     host = '127.0.0.1:%d' % args.port
-    url = 'http://' + host + '/'
+    # Keep the same browser storage while requesting this release's entry page.
+    url = 'http://' + host + '/?v=0.4.2'
     folder = Path.home() / 'ComprehensivePlan' / 'backups' / str(args.port)
     if args.check:
         print('OK', url, folder)

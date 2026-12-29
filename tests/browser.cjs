@@ -8,7 +8,7 @@ const {once} = require('node:events');
 const root = path.resolve(__dirname,'..');
 const home = fs.mkdtempSync(path.join(os.tmpdir(),'planner-ui-'));
 const model = process.argv[2] === '--local-ai' ? process.argv[3] : null;
-let server, browser, origin;
+let server, browser, origin, launcherUrl;
 const issues = [];
 
 async function start() {
@@ -24,6 +24,8 @@ async function start() {
   server.stderr.on('data', b=>issues.push(b.toString().slice(0,250)));
   const [line]=await Promise.race([once(server.stdout,'data'),once(server,'exit')]);
   assert(line?.toString().includes(origin) && line.toString().includes(home),'test launcher did not own its port');
+  launcherUrl=line.toString().match(/http:\/\/127\.0\.0\.1:\d+\/[^\s]*/)[0];
+  assert.equal(new URL(launcherUrl).origin,origin);
   browser=await chromium.launch();
 }
 
@@ -38,7 +40,7 @@ async function open(width,height) {
   await page.addInitScript(()=>{
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.testCopy=text;}}});
   });
-  await page.goto(origin);
+  await page.goto(width===390 ? launcherUrl : origin);
   await page.locator('#intro footer button').first().click();
   await page.waitForFunction(()=>document.getElementById('syncStatus').textContent.includes('电脑备份已就绪'));
   return page;
@@ -144,6 +146,35 @@ async function realRecords(p) {
   await click(p,'#histClose');
 }
 
+async function checkUpgrade(p) {
+  await p.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
+  await p.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  const state=await p.evaluate(async()=>{
+    const version=url=>new URL(url,location.href).searchParams.get('v');
+    const worker=navigator.serviceWorker.controller.scriptURL;
+    const scripts=['assistant.js','plan-sync.js','welcome.js'].map(name=>
+      Array.from(document.scripts).find(el=>new URL(el.src || location.href).pathname==='/'+name).src);
+    const cache=await caches.open('open-plan-shell-'+version(worker));
+    const shell=await cache.match('./index.html');
+    return {
+      versions:[worker,...scripts].map(version),
+      assets:await Promise.all(scripts.map(async src=>!!await cache.match(src))),
+      panel:(await shell.text()).includes('history-panel.js'),
+      live:typeof PlanSync.historyModel
+    };
+  });
+  const revision=new URL(launcherUrl).searchParams.get('v');
+  assert(revision,'the launcher must bypass a previously cached entry page');
+  assert.deepEqual(state.versions,Array(4).fill(revision));
+  assert(state.assets.every(Boolean) && state.panel && state.live==='function');
+  for(const [path,policy] of [['/','no-cache'],['/plan-sync.js','no-cache'],['/service-worker.js','no-store']]) {
+    const reply=await p.request.get(origin+path);
+    assert.equal(reply.status(),200);
+    assert.equal(reply.headers()['cache-control'],policy);
+    await reply.dispose();
+  }
+}
+
 async function offline(p) {
   await p.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
   await p.waitForFunction(()=>!!navigator.serviceWorker.controller);
@@ -161,7 +192,7 @@ async function offline(p) {
   for (const [width,height] of [[1280,900],[390,844],[320,610],[690,380]]) {
     const p=await open(width,height);
     await sample(p,model && width===390);
-    if (width===390) { await realRecords(p); await offline(p); }
+    if (width===390) { await checkUpgrade(p); await realRecords(p); await offline(p); }
     await p.close();
     console.log('Passed',width,height);
   }
