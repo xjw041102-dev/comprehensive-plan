@@ -99,5 +99,7 @@ class DesktopTests(unittest.TestCase):
                 status, reply = self.call()
                 self.assertEqual(status,code)
                 self.assertNotIn('not-for-display',str(reply))
-        self.assertFalse(start.INFERENCE.locked())
+                # The client may finish reading just before the handler's finally block.
+                self.assertTrue(start.INFERENCE.acquire(timeout=1), 'inference lock not released')
+                start.INFERENCE.release()
         self.assertEqual(self.call('/api/desktop',None)[0],200)
