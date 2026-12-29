@@ -4,6 +4,8 @@ A local-first planner for students balancing classes, internships, and side proj
 
 **One hour, two activities.** A lecture from 8:15 to 8:45 fits inside an 8:00–9:00 commute. Both tasks count as done, while the time spent is still one hour.
 
+**Where did I leave off?** Search across past tasks, pick the evidence, then ask an optional local model for one next step. Each suggestion links to a selected record. Try the built-in exhibit example or explore the [retrieval benchmark](docs/history.md).
+
 **First-run testing.** I asked Grok Bot to try the public planner with an empty schedule. It spotted a deadline appearing twice, once in the task title and once in the time field.
 
 The interface and guide below are in Chinese. Sync and AI assistance are optional.
@@ -21,6 +23,18 @@ The interface and guide below are in Chinese. Sync and AI assistance are optiona
 **只想在电脑上使用？** 手机同步（Cloudflare）和 AI 计划助手都可跳过。两项分别征得你的同意后才开启。
 
 [下载稳定版源码](https://github.com/xjw041102-dev/comprehensive-plan/releases/latest) · [给安装助手的步骤](AGENTS.md) · [计划助手提示词](site/assistant-prompt.txt) · [助手连接说明](bridge/README.md)
+
+## 上次做到哪一步了？
+
+在「任务 → 今日任务 → 查历史」搜索“展览”，可以找到已经发出的海报初稿和还在等回复的打样时间。勾选要引用的任务，看看下一步该做什么。**空白计划也可以点「试用示例」**，退出后仍是自己的清单。
+
+<img src="docs/images/history.png" width="320" alt="展览筹备示例，下一步建议附上印刷店打样时间的原任务 H3">
+
+- **只查历史**　普通启动即可。按任务标题检索，按日期和勾选状态筛选，点「定位」回到原任务。最长一次查 365 个计划日。
+- **请助手给建议**　选择 1 至 5 条记录。点「复制给助手」后由你决定粘贴到哪里。也可选用[本机 Ollama](docs/history.md)，点「生成建议」后核对引文。两种操作都不会修改计划。
+- **已有助手连接**　升级自己的 Worker 后，可用只读工具 `plan_search_history` 查询同一套历史记录。参见[工具说明](bridge/README.md)。
+
+[检索与生成说明、评测数据和复现命令](docs/history.md) · [操作手册第 13 页](site/guide.pdf#page=13)
 
 ![第一次打开综合计划](docs/images/welcome.png)
 
@@ -41,7 +55,7 @@ The interface and guide below are in Chinese. Sync and AI assistance are optiona
 
 ## 自己启动
 
-1. 下载最新 Release 的 **Source code (zip)**，解压后放在固定位置。电脑安装 [Python 3.8 或更高](https://www.python.org/downloads/)，使用新版 Chrome、Edge 或 Safari。软件是本地网页，依赖已附带，本地使用无需安装 Node。
+1. 下载[最新稳定版](https://github.com/xjw041102-dev/comprehensive-plan/releases/latest)中的 **comprehensive-plan-v0.4.0.zip** 或 **Source code (zip)**，解压后放在固定位置。电脑安装 [Python 3.8 或更高](https://www.python.org/downloads/)，使用新版 Chrome、Edge 或 Safari。软件是本地网页，依赖已附带，本地使用无需安装 Node。
 2. 在含 `start.py` 的文件夹打开终端。macOS 或 Linux 运行 `python3 start.py`，Windows 运行 `py -3 start.py`。也可在系统允许时打开 `start.command`（Mac）或 `start.cmd`（Windows）。若系统拦截，核对来源后使用上面的终端命令。
 3. 浏览器打开 [电脑本地页](http://127.0.0.1:18437/)。首次引导有七页，可跳过。保持启动器运行，停止按 Ctrl+C。下次用同一命令、同一浏览器和网址。端口冲突先检查上次的服务，首次安装也可加 `--port 18438` 并一直使用新端口。
 4. 已有公开版用户，先去「统计 → 工具 → 下载 JSON」。停止旧服务再用原地址启动。已启用云同步的用户请在升级前确认已保存原访问码，更新后需要重新输入。不要把自己用过的目录、备份或访问码转给别人。
