@@ -38,7 +38,7 @@ Windows 请使用 `py -3 bridge/connect.py --codex`。此选项需要兼容的 C
 
 ### 方式四 · 只支持 HTTP 工具
 
-在支持密钥保管的接口工具中建立 POST 操作，地址为软件给出的 /api/assistant。设置 Content-Type 为 application/json，使用上文同一 Bearer 认证。不要将凭据写在请求体里。先查状态，再使用实际日期读取。以下示例的日期和版本需替换。第三条会产生一份待审草案，仅在确实需要时提交。
+在支持密钥保管的接口工具中建立 POST 操作，地址为软件给出的 /api/assistant。设置 Content-Type 为 application/json，使用上文同一 Bearer 认证。不要将凭据写在请求体里。先查状态，再使用实际日期读取。以下示例的日期和版本需替换。第四条会产生一份待审草案，仅在确实需要时提交。
 
 ```json
 {"tool":"plan_status","arguments":{}}
@@ -46,6 +46,10 @@ Windows 请使用 `py -3 bridge/connect.py --codex`。此选项需要兼容的 C
 
 ```json
 {"tool":"plan_read","arguments":{"date":"2027-01-06","days":2,"includeReview":false}}
+```
+
+```json
+{"tool":"plan_search_history","arguments":{"query":"展览 海报","days":90,"status":"all","limit":5}}
 ```
 
 ```json
@@ -59,6 +63,8 @@ Windows 请使用 `py -3 bridge/connect.py --codex`。此选项需要兼容的 C
 
 - plan_status 返回 scope、北京时间计划日 planDay、revision、pending 和最近一条 receipt。空库版本为 0。
 - plan_read 从 date 连续读取 days 天（默认 1，最多 7），返回 days、weeks、months、years。周一为一周起点，周编号如 2027-W1。includeReview 默认关闭，开启后增加作息、回顾备注、手机习惯和专项明细。日反思、周月回顾和分数在基础结果中。零分和无记录的 null 含义不同。
+- plan_search_history 在 read 和 draft 下都是只读。query 必填，2 到 120 个字符。until 指定窗口尾日，默认为当前计划日。days 为 1 至 365 天，默认 90。status 可选 all、done（当日已勾选）、open（当日未勾选）。limit 默认 5，最多 8。
+- 检索结果只含任务标题片段、勾选状态、日期与 ref，不检索笔记、作息或联系人。ref 是该版本内的日期和任务数组序号，从 1 开始。回答时附上 [ref]，需要回读时按 date 调用 plan_read。注意回读还会包含反思、较长周期目标等信息，请按需授权。revision 改变时先重新检索。partial 表示扫描或标题截断，同名任务只显示最近一条。没有结果时请换词，不能据此判断任务是否已完成。
 - plan_propose 仅 draft 权限可用，需刚读取的 revision 和 1 至 20 个 changes，请求不超过 32 KiB。所有动作都要 kind 和真实计划日期 date。时间用北京时间 HH:MM，00:00 至 02:00 包括整个 02:00 分钟均属于该计划日的次日凌晨。时间不明确可留空。标题上限 200 字符，追加正文上限 1500 字符。
 
 | kind | 其余字段与作用 |
@@ -81,7 +87,7 @@ Windows 请使用 `py -3 bridge/connect.py --codex`。此选项需要兼容的 C
 | 情况 | 如何处理 |
 |---|---|
 | 401 或找不到工具 | 核对 /mcp、Bearer、助手码与到期时间，换码后刷新客户端。仅支持 OAuth 时换用兼容的客户端。 |
-| 403 或仅两个工具 | 只读只有 plan_status 与 plan_read。需要提交草案时由本人重新授权并换码。 |
+| 403 或没有提交工具 | 本版只读有 plan_status、plan_read 和 plan_search_history。旧端只有前两个。需要提交草案时由本人重新授权并换码。 |
 | 409 或 stale | 当前计划已有变化或前一份仍待审。同步设备后核对旧草案，放弃后重读最新版，不强制覆盖。 |
 | 404、503 或没有助手入口 | 核对本地与 Worker 是否同一新版，部署时是否执行 schema.sql。旧云端不会因更新本地文件自动升级。 |
 | 断线、请求超时 | 恢复后查 pending 和 receipt，再读实际计划，不盲目补交。 |
