@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import history_ai
 import start
@@ -45,6 +45,26 @@ class DesktopTests(unittest.TestCase):
             return response.status, json.loads(response.read())
         finally:
             conn.close()
+
+    def test_closed_tab_during_desktop_reply(self):
+        # A tab may close as soon as the online event starts a backup status check.
+        for error in (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            for writes in (1, 2):
+                with self.subTest(error=error, writes=writes):
+                    h = start.Handler.__new__(start.Handler)
+                    h.server, h.path = self.server, '/api/desktop'
+                    h.headers = {'Host': self.server.host}
+                    h.request_version, h.requestline = 'HTTP/1.1', 'GET /api/desktop HTTP/1.1'
+                    h.wfile, h.close_connection = Mock(), False
+                    h.wfile.write.side_effect = [None] * (writes - 1) + [error()]
+                    h.do_GET()
+                    self.assertTrue(h.close_connection)
+                    self.assertEqual(h.wfile.write.call_count, writes)
+
+    def test_backup_error_still_reaches_the_browser(self):
+        with patch.object(start, 'current', side_effect=OSError('unavailable')):
+            self.assertEqual(self.call('/api/desktop', None)[0], 503)
+        self.assertEqual(self.call('/api/desktop', None)[0], 200)
 
     def test_off_by_default(self):
         with patch.object(history_ai,'generate') as model:
