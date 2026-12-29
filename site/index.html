@@ -869,10 +869,10 @@ html,body{background:#f0f5f4}
 <script src="./vendor/fflate-0.8.2.js"></script>
 <script src="./browser-storage.js?v=20261110-1"></script>
 <script src="./own-server.js"></script>
-<script src="./assistant.js"></script>
+<script src="./assistant.js?v=0.4.2"></script>
 <script src="./backup-crypto.js"></script>
-<script src="./plan-sync.js"></script>
-<script src="./welcome.js"></script>
+<script src="./plan-sync.js?v=0.4.2"></script>
+<script src="./welcome.js?v=0.4.2"></script>
 <script src="./plan-core.js"></script>
 <script src="./local-settings.js"></script>
 <script src="./score-ranks.js"></script>
@@ -2720,7 +2720,7 @@ function registerPWA(){
     return;
   }
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./service-worker.js')
+    navigator.serviceWorker.register('./service-worker.js?v=0.4.2', {updateViaCache:'none'})
       .then(reg => console.info('[pwa] service worker registered', reg.scope))
       .catch(err => console.warn('[pwa] service worker registration failed', err));
   });
